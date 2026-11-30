@@ -15,6 +15,7 @@ import { integrationsRouter } from "./integrations/integrations.routes.js";
 import { crmRouter } from "./modules/crm/crm.routes.js";
 import { whatsappRouter } from "./whatsapp/whatsapp.routes.js";
 import { workspaceRouter } from "./modules/workspace/workspace.routes.js";
+import { membersRouter } from "./modules/members/members.routes.js";
 
 export function createApp() {
   const app = express();
@@ -58,6 +59,7 @@ export function createApp() {
   app.use("/api/crm", crmRouter);
   app.use("/api/whatsapp", whatsappRouter);
   app.use("/api/workspace", workspaceRouter);
+  app.use("/api/members", membersRouter);
 
   app.use("/api", notFoundHandler);
   app.use(errorHandler);

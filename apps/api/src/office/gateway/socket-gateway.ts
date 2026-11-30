@@ -34,16 +34,20 @@ export function attachSocketGateway(server: HttpServer) {
 
   io.on("connection", (socket) => {
     void socket.join(`org:${socket.data.organizationId as string}`);
+    void socket.join(`user:${socket.data.userId as string}`);
   });
 
   const forward = (e: OfficeEvent) => io.to(`org:${e.organizationId}`).emit(e.name, e.payload);
+  const disconnect = (userId: string) => io.in(`user:${userId}`).disconnectSockets(true);
   officeEvents.on("event", forward);
+  officeEvents.on("disconnect-user", disconnect);
   logger.info("gateway Socket.IO ativo em /api/socket.io");
 
   return {
     io,
     close: async () => {
       officeEvents.off("event", forward);
+      officeEvents.off("disconnect-user", disconnect);
       await io.close();
     },
   };

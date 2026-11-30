@@ -14,13 +14,15 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { ErrorState } from "@/components/states";
 import { passwordRule } from "../auth/schemas";
 import { GoogleMapsSection, ProspectingSection } from "./IntegrationSections";
+import { TeamSection } from "./TeamSection";
 
 import { AuditSection, CrmSettingsSection, WhatsAppSettingsSection } from "./WorkspaceSections";
 
-const READY_TABS = new Set(["perfil", "seguranca", "google", "prospeccao", "crm", "whatsapp"]);
+const READY_TABS = new Set(["perfil", "equipe", "seguranca", "google", "prospeccao", "crm", "whatsapp"]);
 
 const TABS = [
   { id: "perfil", label: "Perfil", stage: 1 },
+  { id: "equipe", label: "Equipe", stage: 1 },
   { id: "seguranca", label: "Segurança", stage: 1 },
   { id: "google", label: "Google Maps", stage: 2 },
   { id: "prospeccao", label: "Prospecção", stage: 2 },
@@ -306,7 +308,7 @@ export function SettingsPage() {
       </div>
       <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
         <nav aria-label="Seções" className="flex gap-1 overflow-x-auto lg:flex-col">
-          {TABS.map((t) => {
+          {TABS.filter((t) => t.id !== "equipe" || me?.role !== "MEMBER").map((t) => {
             const available = READY_TABS.has(t.id);
             return (
               <button
@@ -332,6 +334,7 @@ export function SettingsPage() {
         <div className="space-y-6">
           {tab === "perfil" && <ProfileSection />}
           {tab === "perfil" && <PasswordSection />}
+          {tab === "equipe" && me?.role !== "MEMBER" && <TeamSection />}
           {tab === "seguranca" && <SecuritySection />}
           {tab === "google" && <GoogleMapsSection />}
           {tab === "prospeccao" && <ProspectingSection />}
