@@ -6,6 +6,8 @@ import { validate } from "../middleware/validate.js";
 import { phoneToE164 } from "../modules/crm/crm.service.js";
 import { badRequest } from "../lib/errors.js";
 import * as wa from "./whatsapp.service.js";
+import * as outreach from "./outreach.service.js";
+import { verifyLeads } from "./verification.service.js";
 import * as msgs from "./messages.service.js";
 import { composeForLead } from "../agents/workers/writer.worker.js";
 import { MESSAGE_KINDS } from "../tasks/task.schemas.js";
@@ -71,6 +73,21 @@ whatsappRouter.post("/messages", validate(sendSchema), async (req, res) => {
   const { message, duplicate } = await msgs.queueMessage(organizationId, userId, req.body);
   if (!duplicate) await audit({ action: "whatsapp.message_queued", organizationId, userId, entity: "WhatsAppMessage", entityId: message.id, req });
   res.status(duplicate ? 200 : 201).json(message);
+});
+
+// ── Verificação: quais leads têm WhatsApp ──
+whatsappRouter.post("/verify-leads", async (req, res) => res.json(await verifyLeads(authOf(req).organizationId)));
+
+// ── Envio automático ──
+whatsappRouter.get("/outreach", async (req, res) => res.json(await outreach.outreachStatus(authOf(req).organizationId)));
+whatsappRouter.post("/outreach/pause", validate(pauseSchema), async (req, res) => {
+  const { organizationId, userId } = authOf(req);
+  await audit({ action: req.body.paused ? "outreach.paused" : "outreach.resumed", organizationId, userId, req });
+  res.json(await outreach.setOutreachPaused(organizationId, req.body.paused));
+});
+whatsappRouter.delete("/outreach/:id", validate(id, "params"), async (req, res) => {
+  await outreach.cancelOutreachItem(authOf(req).organizationId, req.params.id as string);
+  res.status(204).end();
 });
 
 // ── Lista de bloqueio ──

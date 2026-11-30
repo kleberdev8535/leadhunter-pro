@@ -17,6 +17,8 @@ export const searchLeadsParams = z.object({
   quantity: z.number().int().min(1).max(250),
   website: z.enum(["any", "with", "without"]).default("any"),
   requirePhone: z.boolean().default(false),
+  /** Confere cada número no WhatsApp conectado e só traz quem tem conta. */
+  requireWhatsapp: z.boolean().default(false),
   minRating: z.number().min(0).max(5).optional(),
   minReviews: z.number().int().min(0).max(100000).optional(),
   onlyNotInCrm: z.boolean().default(false),
@@ -51,9 +53,15 @@ export const generateMessagesParams = z
     /** Restringe aos leads registrados a partir desta busca (usado na missão da equipe). */
     searchTaskId: z.string().uuid().optional(),
     minScore: z.number().int().min(0).max(100).default(0),
-    limit: z.number().int().min(1).max(50).default(20),
+    limit: z.number().int().min(1).max(250).default(20),
+    /** Envia automaticamente (com todas as travas de volume) em vez de só deixar rascunho. */
+    autoSend: z.boolean().default(false),
+    /** Obrigatório no envio automático: o usuário confirmou a base legal do contato. */
+    legalBasis: z.literal("LEGITIMATE_INTEREST").optional(),
+    teamRunId: z.string().uuid().optional(),
   })
-  .refine((p) => p.stageKey || p.searchTaskId, { message: "Informe a etapa ou a busca de origem", path: ["stageKey"] });
+  .refine((p) => p.stageKey || p.searchTaskId, { message: "Informe a etapa ou a busca de origem", path: ["stageKey"] })
+  .refine((p) => !p.autoSend || p.legalBasis, { message: "Confirme a base legal para o envio automático", path: ["legalBasis"] });
 
 export const generateReportParams = z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]) });
 

@@ -67,7 +67,7 @@ export function ReportsPage() {
           <div role="radiogroup" aria-label="Período" className="inline-flex rounded-lg border bg-surface p-1">
             {PERIODS.map((p) => (
               <button key={p} type="button" role="radio" aria-checked={days === p} onClick={() => setDays(p)}
-                className={cn("rounded-md px-3 py-1.5 text-xs font-medium", days === p ? "bg-primary text-white dark:text-slate-950" : "text-muted")}>{p === 365 ? "1 ano" : `${p} dias`}</button>
+                className={cn("rounded-md px-3 py-1.5 text-xs font-medium", days === p ? "bg-primary-strong text-white" : "text-muted")}>{p === 365 ? "1 ano" : `${p} dias`}</button>
             ))}
           </div>
           <Button variant="secondary" onClick={() => void exportCsv()} loading={exporting}><Download /> Exportar leads (CSV)</Button>

@@ -11,7 +11,9 @@ export default defineConfig({
   // Primeira carga de cada página no Vite dev compila sob demanda; com vários navegadores em paralelo leva alguns segundos.
   expect: { timeout: 10_000 },
   reporter: [["list"]],
-  use: { baseURL: "http://localhost:5211", trace: "retain-on-failure" },
+  use: {
+    // O escritório é 3D: sem GPU o navegador de teste fica lento demais.
+    launchOptions: { args: ["--enable-gpu", "--ignore-gpu-blocklist", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : [])] }, baseURL: "http://localhost:5211", trace: "retain-on-failure" },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "mobile", use: { ...devices["Pixel 7"] } },

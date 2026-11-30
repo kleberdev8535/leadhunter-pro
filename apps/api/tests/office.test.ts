@@ -59,7 +59,7 @@ async function drain(runner: TaskRunner, max = 20) {
 const search = (overrides: Record<string, unknown> = {}) => ({
   taskType: "SEARCH_LEADS",
   idempotencyKey: key(),
-  parameters: { niches: ["barbearias"], city: "Osasco", state: "SP", quantity: 50, website: "without", ...overrides },
+  parameters: { niches: ["restaurantes"], city: "Osasco", state: "SP", quantity: 50, website: "without", ...overrides },
 });
 
 async function saveGoogleKey(token: string) {
@@ -92,7 +92,7 @@ describe("criação de tarefas", () => {
     const b = await api().post("/api/office/tasks").set(auth(token)).send(body).expect(200);
     expect(b.body.id).toBe(a.body.id);
     expect(await prisma.agentTask.count()).toBe(1);
-    expect(a.body.title).toBe("Buscar 50 Barbearias sem site informado em Osasco/SP");
+    expect(a.body.title).toBe("Buscar 50 Restaurantes sem site informado em Osasco/SP");
   });
 
   it("atribui ao agente certo, deixa o agente ASSIGNED e publica eventos", async () => {
@@ -143,7 +143,7 @@ describe("execução", () => {
     expect(done.body.progress).toBe(100);
     expect(done.body.result).toMatchObject({ saved: 3, skippedByFilter: 1, requests: 2 }); // place-2 tem site; place-1 repetido
     expect(google.calls[0]!.headers["X-Goog-FieldMask"]).toContain("places.websiteUri");
-    expect(JSON.parse(google.calls[0]!.body).textQuery).toBe("barbearia em Osasco - SP, Brasil");
+    expect(JSON.parse(google.calls[0]!.body).textQuery).toBe("restaurante em Osasco - SP, Brasil");
     expect(done.body.logs.length).toBeGreaterThan(1);
 
     // Scout qualifica o que o Hunter encontrou ANTES do registro no CRM.
@@ -151,7 +151,7 @@ describe("execução", () => {
       .send({ taskType: "QUALIFY_LEADS", idempotencyKey: key(), parameters: { source: { kind: "search", searchTaskId: s.body.id }, targetCities: ["Osasco"] } }).expect(201);
     await drain(runner);
     const scored = await prisma.searchResult.findFirstOrThrow({ where: { placeId: "place-1" } });
-    expect((scored.data as { score: number }).score).toBe(65);
+    expect((scored.data as { score: number }).score).toBe(75);
 
     const imp = await api().post("/api/office/tasks").set(auth(token))
       .send({ taskType: "IMPORT_TO_CRM", idempotencyKey: key(), parameters: { searchTaskId: s.body.id } }).expect(201);
@@ -165,8 +165,8 @@ describe("execução", () => {
     expect(await prisma.leadActivity.count({ where: { type: "LEAD_FOUND" } })).toBe(3);
 
     const lead = await prisma.lead.findFirstOrThrow({ where: { placeId: "place-1" }, include: { stage: true } });
-    // sem site 25 + telefone 20 + cidade 10 + nota 5 + avaliações 5 → já entra como qualificado
-    expect(lead.score).toBe(65);
+    // alimentação 20 + telefone 25 + cidade 10 + nota 10 + avaliações 10 → já entra como qualificado
+    expect(lead.score).toBe(75);
     expect(lead.stage.key).toBe("qualified");
     expect(lead.scoreReasons).toEqual(expect.arrayContaining([expect.objectContaining({ reason: "Telefone disponível" })]));
 
@@ -378,8 +378,8 @@ describe("missão da equipe", () => {
     const runner = runnerWith(google.fetch);
 
     const started = await api().post("/api/office/team-runs").set(auth(token)).send({
-      search: { niches: ["barbearias"], city: "Osasco", state: "SP", quantity: 10, website: "any" },
-      minScore: 42,
+      search: { niches: ["restaurantes"], city: "Osasco", state: "SP", quantity: 10, website: "any" },
+      minScore: 60, autoSend: true, legalBasis: "LEGITIMATE_INTEREST",
       messageKind: "NO_WEBSITE",
       idempotencyKey: key(),
     }).expect(201);
@@ -395,12 +395,14 @@ describe("missão da equipe", () => {
 
     const run = (await api().get(`/api/office/team-runs/${started.body.id}`).set(auth(token)).expect(200)).body;
     expect(run.status).toBe("COMPLETED");
-    // place-1 = 65, place-2 = 45 (sem site, sem telefone), place-3 = 40 (tem site) → só os dois primeiros passam de 42
+    // place-1 e place-3 = 75 (site não importa); place-2, sem telefone, = 50
     expect(run.summary.atlas).toMatchObject({ created: 2, skipped: 1 });
     const leads = await prisma.lead.findMany({ include: { stage: true } });
     const p1 = leads.find((l) => l.placeId === "place-1")!;
     expect(p1.stage.key).toBe("qualified");
     expect(await prisma.leadActivity.count({ where: { type: "MESSAGE_PREPARED" } })).toBe(leads.length);
+    expect(run.summary.writer.scheduled).toBe(await prisma.outreachItem.count({ where: { organizationId, status: "PENDING" } }));
+    expect(run.summary.writer.scheduled).toBeGreaterThan(0);
     const draft = await prisma.leadActivity.findFirstOrThrow({ where: { type: "MESSAGE_PREPARED", leadId: p1.id } });
     expect((draft.metadata as { body: string }).body).toMatch(/não encontrei um site informado/);
   });
@@ -410,7 +412,7 @@ describe("missão da equipe", () => {
     await saveGoogleKey(token);
     const runner = runnerWith(fakeGoogle([[]]).fetch);
     const r1 = await api().post("/api/office/team-runs").set(auth(token)).send({
-      search: { niches: ["barbearias"], city: "Osasco", state: "SP", quantity: 10 }, writeMessages: false, idempotencyKey: key(),
+      search: { niches: ["restaurantes"], city: "Osasco", state: "SP", quantity: 10 }, writeMessages: false, idempotencyKey: key(),
     }).expect(201);
     await drain(runner);
     const done = (await api().get(`/api/office/team-runs/${r1.body.id}`).set(auth(token))).body;
@@ -419,7 +421,7 @@ describe("missão da equipe", () => {
     expect(await prisma.agentTask.count({ where: { teamRunId: r1.body.id } })).toBe(1);
 
     const r2 = await api().post("/api/office/team-runs").set(auth(token)).send({
-      search: { niches: ["barbearias"], city: "Osasco", state: "SP", quantity: 10 }, writeMessages: false, idempotencyKey: key(),
+      search: { niches: ["restaurantes"], city: "Osasco", state: "SP", quantity: 10 }, writeMessages: false, idempotencyKey: key(),
     }).expect(201);
     await api().post(`/api/office/team-runs/${r2.body.id}/cancel`).set(auth(token)).expect(200);
     await drain(runner);
@@ -431,7 +433,7 @@ describe("missão da equipe", () => {
   it("exige perfil comercial quando o Writer participa", async () => {
     const { token } = await registerAndLogin();
     const r = await api().post("/api/office/team-runs").set(auth(token)).send({
-      search: { niches: ["barbearias"], city: "Osasco", state: "SP", quantity: 10 }, idempotencyKey: key(),
+      search: { niches: ["restaurantes"], city: "Osasco", state: "SP", quantity: 10 }, idempotencyKey: key(),
     }).expect(400);
     expect(r.body.error.message).toMatch(/Configurações → Prospecção/);
   });

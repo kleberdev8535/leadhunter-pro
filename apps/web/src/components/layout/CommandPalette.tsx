@@ -54,7 +54,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-[2px]" />
+        <D.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px]" />
         <D.Content className="fixed left-1/2 top-[12vh] z-50 w-[calc(100%-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-2xl border bg-surface shadow-2xl">
           <D.Title className="sr-only">Pesquisa global</D.Title>
           <D.Description className="sr-only">Digite para encontrar uma página</D.Description>

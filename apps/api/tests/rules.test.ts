@@ -16,17 +16,20 @@ describe("score do Scout", () => {
 
   it("explica cada ponto e respeita o teto de 100", () => {
     const r = scoreLead(
-      { ...base, phone: "11 9999", niche: "Barbearias", city: "Osasco", rating: 4.8, reviewCount: 100, replied: true, interested: true },
-      { favoriteNiches: ["barbearias"], targetCities: ["OSASCO"] },
+      { ...base, phone: "11 9999", niche: "Pizzarias", city: "Osasco", rating: 4.8, reviewCount: 100, replied: true, interested: true },
+      { favoriteNiches: ["pizzarias"], targetCities: ["OSASCO"] },
     );
     expect(r.score).toBe(100);
     expect(r.tier).toBe("alto");
     expect(r.reasons.map((x) => x.reason)).toContain("Nicho entre os favoritos");
   });
 
-  it("não marca como 'não tem site' de forma categórica", () => {
-    const r = scoreLead(base, { favoriteNiches: [], targetCities: [] });
-    expect(r.reasons[0]!.reason).toMatch(/Nenhum site informado no Google/);
+  it("ter ou não ter site não muda o score, e restaurante pontua pelo ramo", () => {
+    const cfg = { favoriteNiches: [], targetCities: [] };
+    const lead = { ...base, niche: "Restaurantes", phoneE164: "+5511988887777" };
+    expect(scoreLead(lead, cfg).score).toBe(45);
+    expect(scoreLead({ ...lead, website: "https://x.com" }, cfg).score).toBe(45);
+    expect(scoreLead({ ...lead, niche: "Barbearias" }, cfg).score).toBe(25);
   });
 });
 
@@ -48,7 +51,24 @@ describe("templates do Writer", () => {
     expect(renderTemplate("NO_WEBSITE", vars)).toMatch(/não encontrei um site informado/);
   });
   it("omite a cidade quando não existe, em vez de inventar", () => {
-    expect(renderTemplate("INITIAL", { ...vars, cidade: null })).not.toContain("aqui em");
+    expect(renderTemplate("INITIAL", { ...vars, cidade: null })).not.toContain(", em ");
+  });
+});
+
+describe("mensagens das plaquinhas NFC", () => {
+  const vars = { empresa: "Cantina Alfa", cidade: "Osasco", remetente: "Lucas", servico: "plaquinhas NFC", temSite: false };
+  it("explica o produto, adapta a quem tem site e sempre oferece saída", () => {
+    const sem = renderTemplate("INITIAL", vars);
+    const com = renderTemplate("INITIAL", { ...vars, temSite: true });
+    expect(sem).toMatch(/NFC.*cardápio online.*pedido/);
+    expect(sem).toMatch(/Não precisa ter site/);
+    expect(com).toMatch(/junto com o site/);
+    for (const m of [sem, com, renderTemplate("FOLLOW_UP", vars)]) expect(m).toMatch(/SAIR/);
+  });
+  it("texto próprio substitui as variáveis e mantém a saída", () => {
+    const m = renderTemplate("INITIAL", vars, "Oi {empresa}, sou {remetente} {desconhecida}");
+    expect(m).toMatch(/^Oi Cantina Alfa, sou Lucas \{desconhecida\}/);
+    expect(m).toMatch(/SAIR/);
   });
 });
 

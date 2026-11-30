@@ -157,6 +157,11 @@ interface Prospecting {
   dailyMessageLimit: number;
   messageIntervalSec: number;
   maxUnansweredMessages: number;
+  sendHourStart: number;
+  sendHourEnd: number;
+  sendWeekends: boolean;
+  followUpDays: number;
+  outreachTemplate: string | null;
   senderName: string | null;
   serviceOffered: string | null;
 }
@@ -204,7 +209,7 @@ export function ProspectingSection() {
               <p className="mb-3 text-xs text-muted">Quem assina as mensagens geradas (Writer e "Gerar mensagem" da Central) e o que você oferece.</p>
               <div className="grid max-w-2xl gap-4 sm:grid-cols-2">
                 <Field label="Seu nome" htmlFor="pf-name"><Input id="pf-name" value={form.senderName ?? ""} onChange={(e) => setForm({ ...form, senderName: e.target.value })} placeholder="Lucas" /></Field>
-                <Field label="Serviço oferecido" htmlFor="pf-service"><Input id="pf-service" value={form.serviceOffered ?? ""} onChange={(e) => setForm({ ...form, serviceOffered: e.target.value })} placeholder="criação de sites e automações" /></Field>
+                <Field label="Serviço oferecido" htmlFor="pf-service"><Input id="pf-service" value={form.serviceOffered ?? ""} onChange={(e) => setForm({ ...form, serviceOffered: e.target.value })} placeholder="plaquinhas NFC com cardápio e pedido online" /></Field>
               </div>
             </div>
             <div>
@@ -215,6 +220,21 @@ export function ProspectingSection() {
                 <Field label="Intervalo mínimo (s)" htmlFor="wi"><Input id="wi" type="number" min={15} max={3600} value={form.messageIntervalSec} onChange={(e) => setForm({ ...form, messageIntervalSec: Number(e.target.value) })} /></Field>
                 <Field label="Máx. sem resposta" htmlFor="wu"><Input id="wu" type="number" min={1} max={10} value={form.maxUnansweredMessages} onChange={(e) => setForm({ ...form, maxUnansweredMessages: Number(e.target.value) })} /></Field>
               </div>
+            </div>
+            <div>
+              <p className="mb-1 text-sm font-medium">Envio automático</p>
+              <p className="mb-3 text-xs text-muted">Vale para as missões com envio automático. Horário de Brasília.</p>
+              <div className="grid max-w-2xl gap-4 sm:grid-cols-3">
+                <Field label="Das (hora)" htmlFor="sh"><Input id="sh" type="number" min={0} max={23} value={form.sendHourStart} onChange={(e) => setForm({ ...form, sendHourStart: Number(e.target.value) })} /></Field>
+                <Field label="Até (hora)" htmlFor="eh"><Input id="eh" type="number" min={1} max={24} value={form.sendHourEnd} onChange={(e) => setForm({ ...form, sendHourEnd: Number(e.target.value) })} /></Field>
+                <Field label="Follow-up após (dias, 0 = não)" htmlFor="fu"><Input id="fu" type="number" min={0} max={30} value={form.followUpDays} onChange={(e) => setForm({ ...form, followUpDays: Number(e.target.value) })} /></Field>
+              </div>
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.sendWeekends} onChange={(e) => setForm({ ...form, sendWeekends: e.target.checked })} className="size-4 accent-[var(--primary)]" /> Enviar também no fim de semana
+              </label>
+              <label htmlFor="ot" className="mb-1 mt-4 block text-sm font-medium">Sua primeira mensagem (opcional)</label>
+              <p className="mb-2 text-xs text-muted">Em branco, usa o texto padrão das plaquinhas NFC. Pode usar {"{empresa}, {cidade}, {remetente}, {servico} e {contato}"}. Se o texto não citar SAIR, o aviso de descadastro entra no fim.</p>
+              <textarea id="ot" rows={5} maxLength={1200} value={form.outreachTemplate ?? ""} onChange={(e) => setForm({ ...form, outreachTemplate: e.target.value })} className="w-full max-w-2xl rounded-lg border bg-surface px-3 py-2 text-sm" />
             </div>
             <div>
               <p className="mb-2 text-sm font-medium">Nichos favoritos</p>

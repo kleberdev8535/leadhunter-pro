@@ -20,6 +20,7 @@ interface SearchRow {
   address: string | null;
   city: string | null;
   phone: string | null;
+  hasWhatsapp?: boolean | null;
   website: string | null;
   rating: number | null;
   reviewCount: number | null;
@@ -51,8 +52,8 @@ export function FindLeadsPage() {
   const searches = useQuery({ queryKey: ["crm", "searches"], queryFn: () => api<SearchJob[]>("/api/crm/searches") });
 
   const [f, setF] = useState({
-    niches: ["barbearias"] as string[], customNiche: "", country: "Brasil", state: "SP", city: "", neighborhood: "", quantity: 50,
-    website: "any", requirePhone: false, minRating: "", minReviews: "", onlyNotInCrm: false,
+    niches: ["restaurantes"] as string[], customNiche: "", country: "Brasil", state: "SP", city: "", neighborhood: "", quantity: 50,
+    website: "any", requirePhone: true, requireWhatsapp: true, minRating: "", minReviews: "", onlyNotInCrm: false,
   });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -98,7 +99,7 @@ export function FindLeadsPage() {
           idempotencyKey: crypto.randomUUID(),
           parameters: {
             niches: f.niches, customNiche: f.customNiche.trim() || undefined, country: f.country, state: f.state.trim(), city: f.city.trim(),
-            neighborhood: f.neighborhood.trim() || undefined, quantity: f.quantity, website: f.website, requirePhone: f.requirePhone,
+            neighborhood: f.neighborhood.trim() || undefined, quantity: f.quantity, website: f.website, requirePhone: f.requirePhone, requireWhatsapp: f.requireWhatsapp,
             minRating: f.minRating ? Number(f.minRating) : undefined, minReviews: f.minReviews ? Number(f.minReviews) : undefined, onlyNotInCrm: f.onlyNotInCrm,
           },
         },
@@ -135,7 +136,13 @@ export function FindLeadsPage() {
   const selectable = rows.filter((r) => !r.lead);
   const allSelected = selectable.length > 0 && selectable.every((r) => selected.has(r.id));
   const pages = results.data ? Math.ceil(results.data.total / results.data.pageSize) : 1;
-  const canSearch = f.city.trim() && f.state.trim() && f.niches.length > 0 && f.quantity >= 1 && f.quantity <= 250;
+  const problem = f.niches.length === 0 ? "Escolha ao menos um nicho." : !f.city.trim() ? "Preencha a cidade para buscar." : !f.state.trim() ? "Preencha o estado." : !(f.quantity >= 1 && f.quantity <= 250) ? "A quantidade deve ficar entre 1 e 250." : null;
+  const [showProblem, setShowProblem] = useState(false);
+  const search = () => {
+    if (!problem) return start.mutate();
+    setShowProblem(true);
+    if (!f.city.trim()) document.getElementById("fl-city")?.focus();
+  };
 
   return (
     <div className="space-y-6">
@@ -173,7 +180,7 @@ export function FindLeadsPage() {
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Field label="País" htmlFor="fl-country"><Input id="fl-country" value={f.country} onChange={(e) => set("country", e.target.value)} /></Field>
             <Field label="Estado" htmlFor="fl-state"><Input id="fl-state" value={f.state} onChange={(e) => set("state", e.target.value)} /></Field>
-            <Field label="Cidade" htmlFor="fl-city"><Input id="fl-city" value={f.city} onChange={(e) => set("city", e.target.value)} placeholder="Osasco" /></Field>
+            <Field label="Cidade *" htmlFor="fl-city"><Input id="fl-city" value={f.city} onChange={(e) => set("city", e.target.value)} placeholder="Ex.: Osasco" /></Field>
             <Field label="Bairro" htmlFor="fl-nb"><Input id="fl-nb" value={f.neighborhood} onChange={(e) => set("neighborhood", e.target.value)} placeholder="opcional" /></Field>
             <Field label="Outro nicho" htmlFor="fl-cn"><Input id="fl-cn" value={f.customNiche} onChange={(e) => set("customNiche", e.target.value)} placeholder="opcional" /></Field>
           </div>
@@ -198,11 +205,13 @@ export function FindLeadsPage() {
           </div>
           <div className="flex flex-wrap items-center gap-4 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-[var(--primary)]" checked={f.requirePhone} onChange={(e) => set("requirePhone", e.target.checked)} /> Só com telefone</label>
+            <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-[var(--primary)]" checked={f.requireWhatsapp} onChange={(e) => set("requireWhatsapp", e.target.checked)} /> Só com WhatsApp (verificado)</label>
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-[var(--primary)]" checked={f.onlyNotInCrm} onChange={(e) => set("onlyNotInCrm", e.target.checked)} /> Só empresas ainda não cadastradas</label>
-            <Button className="ml-auto" onClick={() => start.mutate()} disabled={!canSearch || !!running} loading={start.isPending || !!running}>
+            <Button className="ml-auto" onClick={search} disabled={!!running} loading={start.isPending || !!running}>
               <Search /> {running ? "Buscando…" : "Buscar"}
             </Button>
           </div>
+          {showProblem && problem && <p role="alert" className="rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger">{problem}</p>}
           <p className="flex gap-2 text-xs text-muted">
             <Info className="size-4 shrink-0" />
             O Google devolve no máximo {catalog.data?.limits.maxResultsPerQuery ?? 60} lugares por nicho e região — para mais resultados, busque por bairro.
@@ -281,7 +290,7 @@ export function FindLeadsPage() {
                         </td>
                         <td className="py-2.5 text-muted">{r.category ?? r.niche ?? "—"}</td>
                         <td className="max-w-56 py-2.5"><p>{r.city ?? "—"}</p><p className="truncate text-xs text-muted">{r.address}</p></td>
-                        <td className="py-2.5 tabular-nums">{r.phone ?? <span className="text-muted">—</span>}</td>
+                        <td className="py-2.5 tabular-nums">{r.phone ?? <span className="text-muted">—</span>}{r.hasWhatsapp && <span className="block text-[11px] text-success">WhatsApp verificado</span>}</td>
                         <td className="max-w-40 py-2.5">{r.website ? <a href={r.website} target="_blank" rel="noreferrer" className="block truncate text-primary hover:underline">{r.website.replace(/^https?:\/\/(www\.)?/, "")}</a> : <span className="text-xs text-muted">Não informado</span>}</td>
                         <td className="py-2.5">{r.rating ? <span className="inline-flex items-center gap-1"><Star className="size-3.5 fill-amber-400 text-amber-400" />{r.rating.toFixed(1)} <span className="text-xs text-muted">({r.reviewCount})</span></span> : "—"}</td>
                         <td className="py-2.5">{r.lead ? <Badge tone="success">No CRM · {r.lead.stage}</Badge> : <Badge>Novo</Badge>}</td>

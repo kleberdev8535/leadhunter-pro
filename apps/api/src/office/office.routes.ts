@@ -20,7 +20,7 @@ officeRouter.use(requireAuth);
 
 officeRouter.get("/catalog", (_req, res) => {
   res.json({
-    niches: NICHES.map(({ key, label }) => ({ key, label })),
+    niches: NICHES.filter((n) => !n.legacy).map(({ key, label }) => ({ key, label })),
     agents: Object.values(AGENT_REGISTRY).map(({ kind, name, role, supports, station }) => ({ kind, name, role, supports, station })),
     limits: { maxResultsPerQuery: MAX_RESULTS_PER_QUERY },
   });
@@ -87,10 +87,12 @@ const teamRunSchema = z.object({
   minScore: z.number().int().min(0).max(100).default(40),
   messageKind: z.enum(["INITIAL", "NO_WEBSITE"]).default("INITIAL"),
   writeMessages: z.boolean().default(true),
+  autoSend: z.boolean().default(false),
+  legalBasis: z.literal("LEGITIMATE_INTEREST").optional(),
   report: z.boolean().default(true),
   description: z.string().trim().max(1000).optional(),
   idempotencyKey: z.string().trim().min(8).max(100),
-});
+}).refine((r) => !r.autoSend || (r.writeMessages && r.legalBasis), { message: "Confirme a base legal para o envio automático", path: ["legalBasis"] });
 
 officeRouter.get("/team-runs", async (req, res) => {
   res.json(await team.listTeamRuns(authOf(req).organizationId));
@@ -103,7 +105,7 @@ officeRouter.get("/team-runs/:id", validate(idParams, "params"), async (req, res
 officeRouter.post("/team-runs", validate(teamRunSchema), async (req, res) => {
   const { organizationId, userId } = authOf(req);
   const { run, created } = await team.createTeamRun(organizationId, userId, req.body);
-  if (created) await audit({ action: "team.run_started", organizationId, userId, entity: "TeamRun", entityId: run.id, req });
+  if (created) await audit({ action: "team.run_started", organizationId, userId, entity: "TeamRun", entityId: run.id, metadata: { autoSend: req.body.autoSend, legalBasis: req.body.legalBasis ?? null }, req });
   res.status(created ? 201 : 200).json(run);
 });
 

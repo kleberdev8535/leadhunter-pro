@@ -57,6 +57,53 @@ model Organization {
   agents          Agent[]
   agentTasks      AgentTask[]
   teamRuns        TeamRun[]
+  outreach        OutreachItem[]
+  waChecks        WhatsAppCheck[]
+}
+
+/// Resultado da verificação "este telefone tem WhatsApp?" (cache de 30 dias).
+model WhatsAppCheck {
+  organizationId String   @db.Uuid
+  phoneE164      String   @db.VarChar(20)
+  exists         Boolean
+  checkedAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, phoneE164])
+}
+
+enum OutreachStatus {
+  PENDING
+  QUEUED
+  SENT
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+/// Lista de envio automático: no máximo uma mensagem inicial e um follow-up por lead.
+model OutreachItem {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  leadId         String         @db.Uuid
+  createdById    String?        @db.Uuid
+  teamRunId      String?        @db.Uuid
+  kind           String         @db.VarChar(20)
+  body           String?        @db.VarChar(1500)
+  status         OutreachStatus @default(PENDING)
+  reason         String?        @db.VarChar(500)
+  attempts       Int            @default(0)
+  messageId      String?        @db.Uuid
+  notBefore      DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@unique([leadId, kind])
+  @@index([organizationId, status, notBefore])
 }
 
 model OrganizationSettings {
@@ -67,6 +114,13 @@ model OrganizationSettings {
   messageIntervalSec    Int      @default(90)
   maxUnansweredMessages Int      @default(3) // mensagens seguidas sem resposta antes de bloquear novos envios
   favoriteNiches        String[] @default([])
+  // Envio automático (missões)
+  outreachPaused        Boolean  @default(false)
+  sendHourStart         Int      @default(9)
+  sendHourEnd           Int      @default(18)
+  sendWeekends          Boolean  @default(false)
+  followUpDays          Int      @default(3) // 0 = sem follow-up automático
+  outreachTemplate      String?  @db.VarChar(1200)
   updatedAt             DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -256,6 +310,8 @@ model Lead {
   scoreReasons       Json          @default("[]")
   interest           InterestLevel @default(UNKNOWN)
   consentBasis       ConsentBasis  @default(NONE)
+  outreach           OutreachItem[]
+  hasWhatsapp        Boolean? // null = ainda não verificado
   position           Float         @default(0) // ordem dentro da coluna do Kanban
   customFields       Json          @default("{}")
   lastContactAt      DateTime?

@@ -8,7 +8,7 @@ import { usePostgresAuthState } from "../src/whatsapp/baileys/auth-state.js";
 import { jidToE164, type ProviderEvents, type WhatsAppProvider } from "../src/whatsapp/provider.js";
 
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
-const wait = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 
 /** Provedor falso: permite simular QR, conexão, mensagens e quedas. */
 class FakeProvider implements WhatsAppProvider {
@@ -26,6 +26,9 @@ class FakeProvider implements WhatsAppProvider {
     this.sent.push({ to, body });
     return `ext-${this.sent.length}-${randomUUID()}`;
   }
+  async checkNumbers(phones: string[]) {
+    return new Set(phones);
+  }
   async logout() {}
   async stop() {}
 }
@@ -41,6 +44,7 @@ async function connected() {
   await api().post("/api/whatsapp/connect").set(auth(user.token)).expect(200);
   await wait();
   FakeProvider.last!.events.onOpen({ phoneE164: "+5511900000000", name: "Comercial" });
+  for (let i = 0; i < 100 && !(await prisma.whatsAppConnection.findFirst({ where: { status: "CONNECTED" } })); i++) await wait(50);
   await wait();
   return user;
 }
@@ -63,6 +67,7 @@ describe("conexão por QR Code", () => {
     expect(res.body.provider).toBe("QR_CODE");
 
     FakeProvider.last!.events.onOpen({ phoneE164: "+5511900000000" });
+  for (let i = 0; i < 100 && !(await prisma.whatsAppConnection.findFirst({ where: { status: "CONNECTED" } })); i++) await wait(50);
     await wait();
     const s2 = await api().get("/api/whatsapp/status").set(auth(token)).expect(200);
     expect(s2.body).toMatchObject({ status: "CONNECTED", phoneNumber: "+5511900000000", qr: null });

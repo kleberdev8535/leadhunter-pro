@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, Input, Skeleton } from "@/components/ui/primitives";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/states";
+import { OutreachCard } from "./OutreachCard";
 import type { WaStatus } from "../whatsapp/WhatsAppPage";
 
 interface Msg {
@@ -52,7 +53,7 @@ const COMPOSE_KINDS = [
 ] as const;
 interface Template { id: string; name: string; body: string }
 
-interface LeadLite { id: string; companyName: string; phone: string | null; phoneE164: string | null; city: string | null; niche: string | null }
+interface LeadLite { scheduled?: boolean; hasWhatsapp?: boolean | null; id: string; companyName: string; phone: string | null; phoneE164: string | null; city: string | null; niche: string | null }
 
 function StatusIcon({ m }: { m: Msg }) {
   if (m.status === "QUEUED") return <span title={m.sendAfter ? `Na fila: sai às ${new Date(m.sendAfter).toLocaleTimeString("pt-BR")}` : "Na fila"}><Clock className="size-3.5" /></span>;
@@ -65,25 +66,34 @@ function StatusIcon({ m }: { m: Msg }) {
 
 function NewConversation({ open, onOpenChange, onPick }: { open: boolean; onOpenChange: (o: boolean) => void; onPick: (lead: LeadLite) => void }) {
   const [q, setQ] = useState("");
+  const [all, setAll] = useState(false);
   const leads = useQuery({
-    queryKey: ["crm", "leads", "picker", q],
-    queryFn: () => api<LeadLite[]>(`/api/crm/leads?limit=30${q ? `&q=${encodeURIComponent(q)}` : ""}`),
+    queryKey: ["crm", "leads", "picker", q, all],
+    queryFn: () => api<LeadLite[]>(`/api/crm/leads?limit=200${all ? "" : "&contacted=no"}${q ? `&q=${encodeURIComponent(q)}` : ""}`),
     enabled: open,
   });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Nova conversa" description="Escolha um lead do CRM. Só leads com telefone podem receber mensagem.">
+    <Dialog open={open} onOpenChange={onOpenChange} title="Nova conversa" description="Escolha quem você vai chamar agora.">
       <div className="space-y-3">
+        <div role="radiogroup" aria-label="Quais leads mostrar" className="grid grid-cols-2 gap-1 rounded-lg bg-surface-muted p-1">
+          {([[false, "Ainda não chamados"], [true, "Todos"]] as const).map(([v, label]) => (
+            <button key={label} type="button" role="radio" aria-checked={all === v} onClick={() => setAll(v)} className={cn("rounded-md px-3 py-1.5 text-xs font-medium", all === v ? "bg-primary-strong text-white" : "text-muted")}>
+              {label}{all === v && leads.data ? ` (${leads.data.length})` : ""}
+            </button>
+          ))}
+        </div>
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
           <Input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Empresa ou telefone…" className="pl-9" aria-label="Buscar lead" />
         </div>
         <ul className="max-h-72 space-y-1 overflow-y-auto">
+          {leads.data?.length === 0 && <li className="py-6 text-center text-sm text-muted">{all ? "Nenhum lead encontrado." : "Todos os leads com telefone já foram chamados."}</li>}
           {leads.data?.map((l) => (
             <li key={l.id}>
               <button type="button" disabled={!l.phoneE164} onClick={() => onPick(l)}
                 className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-muted disabled:opacity-40">
                 <span><span className="font-medium">{l.companyName}</span><span className="block text-xs text-muted">{[l.niche, l.city].filter(Boolean).join(" · ")}</span></span>
-                <span className="text-xs text-muted">{l.phone ?? "sem telefone"}</span>
+                <span className="shrink-0 text-right text-xs text-muted">{l.phone ?? "sem telefone"}<span className="block">{l.scheduled ? <span className="text-primary">na fila automática</span> : l.hasWhatsapp ? <span className="text-success">WhatsApp</span> : l.hasWhatsapp === false ? <span className="text-danger">sem WhatsApp</span> : "não verificado"}</span></span>
               </button>
             </li>
           ))}
@@ -222,13 +232,15 @@ export function MessagesPage() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Central de Mensagens</h1>
-          <p className="mt-1 text-sm text-muted">Uma conversa por vez, revisada por você. Envios entram numa fila que respeita os limites.</p>
+          <p className="mt-1 text-sm text-muted">Conversas com os restaurantes. Todo envio, manual ou automático, respeita horário, intervalo e limites.</p>
         </div>
         <div className="flex items-center gap-2">
           <Badge tone={connected ? "success" : "warning"}>{connected ? `WhatsApp ${wa.data?.phoneNumber ?? "conectado"}` : "WhatsApp desconectado"}</Badge>
           {!connected && <Button asChild size="sm" variant="secondary"><Link to="/whatsapp">Conectar</Link></Button>}
         </div>
       </div>
+
+      <OutreachCard />
 
       <Card className="grid h-[calc(100dvh-13rem)] min-h-[480px] overflow-hidden md:grid-cols-[300px_1fr]">
         <aside className={cn("flex min-h-0 flex-col border-r", (selected || pendingLead) && "hidden md:flex")}>

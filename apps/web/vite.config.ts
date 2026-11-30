@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": path.resolve(import.meta.dirname, "src") } },
   // Pré-empacota dependências pesadas na inicialização, evitando recarregar a página na 1ª visita.
-  optimizeDeps: { include: ["phaser", "socket.io-client", "recharts", "motion/react", "radix-ui", "lucide-react", "sonner"] },
+  optimizeDeps: { include: ["three", "socket.io-client", "recharts", "motion/react", "radix-ui", "lucide-react", "sonner"] },
   server: {
     port: Number(process.env.WEB_PORT ?? 5210),
     strictPort: true,

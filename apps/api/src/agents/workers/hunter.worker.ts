@@ -14,6 +14,8 @@ import {
   type Place,
 } from "../../integrations/google-places/places.client.js";
 import { assertBudget, getPlacesKey, recordUsage } from "../../integrations/google-places/places.service.js";
+import { activeProvider } from "../../whatsapp/whatsapp.service.js";
+import { checksLeftToday, DAILY_CHECK_LIMIT, verifyPhones } from "../../whatsapp/verification.service.js";
 import { nicheByKey } from "../niches.js";
 
 interface Checkpoint {
@@ -50,6 +52,12 @@ function toResultData(place: Place, nicheLabel: string, alreadyInCrm: boolean) {
 export async function huntLeads(ctx: TaskContext): Promise<Prisma.InputJsonValue> {
   const p = searchLeadsParams.parse(ctx.task.parameters);
   const apiKey = await getPlacesKey(ctx.organizationId);
+  if (p.requireWhatsapp) {
+    await activeProvider(ctx.organizationId).catch(() => {
+      throw new PermanentError("Conecte o WhatsApp (menu WhatsApp) para o Hunter verificar os números, ou desmarque \"Só com WhatsApp\".");
+    });
+    if ((await checksLeftToday(ctx.organizationId)) === 0) throw new PermanentError(`Limite de ${DAILY_CHECK_LIMIT} verificações de WhatsApp por dia atingido. Continue amanhã.`);
+  }
   const cp = (ctx.task.checkpoint ?? {}) as Checkpoint;
 
   const location = [p.neighborhood, `${p.city} - ${p.state}`, p.country].filter(Boolean).join(", ");
@@ -81,9 +89,11 @@ export async function huntLeads(ctx: TaskContext): Promise<Prisma.InputJsonValue
   let requests = cp.requests ?? 0;
   let scanned = 0;
   let skippedByFilter = 0;
+  let withoutWhatsapp = 0;
+  let limitReached = false;
   const perQueryTarget = Math.ceil(p.quantity / queries.length);
 
-  for (let qi = cp.queryIndex ?? 0; qi < queries.length && saved < p.quantity; qi++) {
+  for (let qi = cp.queryIndex ?? 0; qi < queries.length && saved < p.quantity && !limitReached; qi++) {
     const q = queries[qi]!;
     let pageToken: string | undefined = qi === cp.queryIndex ? (cp.pageToken ?? undefined) : undefined;
     let fromThisQuery = 0;
@@ -103,18 +113,33 @@ export async function huntLeads(ctx: TaskContext): Promise<Prisma.InputJsonValue
         ),
       );
 
-      for (const place of page.places) {
-        if (saved >= p.quantity) break;
+      const passesFilters = (place: Place) => {
         const already = inCrm.has(place.id);
-        const passes =
+        return (
           place.businessStatus !== "CLOSED_PERMANENTLY" &&
           (p.website === "any" || (p.website === "with" ? !!place.websiteUri : !place.websiteUri)) &&
           (!p.requirePhone || !!(place.nationalPhoneNumber || place.internationalPhoneNumber)) &&
           (p.minRating === undefined || (place.rating ?? 0) >= p.minRating) &&
           (p.minReviews === undefined || (place.userRatingCount ?? 0) >= p.minReviews) &&
-          (!p.onlyNotInCrm || !already);
-        if (!passes) {
-          skippedByFilter++;
+          (!p.onlyNotInCrm || !already) &&
+          (!p.requireWhatsapp || !!toE164(place))
+        );
+      };
+      const passing = page.places.filter(passesFilters);
+      skippedByFilter += page.places.length - passing.length;
+      // Só os que passaram nos outros filtros são conferidos, para poupar consultas.
+      const verified = p.requireWhatsapp ? await verifyPhones(ctx.organizationId, passing.map((pl) => toE164(pl)!)) : null;
+
+      for (const place of passing) {
+        if (saved >= p.quantity) break;
+        const already = inCrm.has(place.id);
+        const hasWhatsapp = verified ? verified.get(toE164(place)!) : null;
+        if (hasWhatsapp === undefined) {
+          limitReached = true;
+          continue;
+        }
+        if (hasWhatsapp === false) {
+          withoutWhatsapp++;
           continue;
         }
         // unique(searchJobId, placeId): o mesmo lugar em dois nichos conta uma vez só.
@@ -124,7 +149,7 @@ export async function huntLeads(ctx: TaskContext): Promise<Prisma.InputJsonValue
             searchJobId: job.id,
             placeId: place.id,
             name: (place.displayName?.text ?? "Sem nome").slice(0, 200),
-            data: toResultData(place, q.label, already),
+            data: { ...toResultData(place, q.label, already), hasWhatsapp },
           }],
           skipDuplicates: true,
         });
@@ -138,12 +163,12 @@ export async function huntLeads(ctx: TaskContext): Promise<Prisma.InputJsonValue
         data: { foundCount: saved, requestCount: requests, estimatedCostMicros: BigInt(requests * TEXT_SEARCH_COST_MICROS) },
       });
       await ctx.progress((saved / p.quantity) * 100, { queryIndex: qi, pageToken: pageToken ?? null, searchJobId: job.id, requests });
-    } while (pageToken && saved < p.quantity && fromThisQuery < perQueryTarget * 2);
+    } while (pageToken && !limitReached && saved < p.quantity && fromThisQuery < perQueryTarget * 2);
   }
 
   const status = saved < p.quantity ? "PARTIAL" : "COMPLETED";
   await prisma.searchJob.update({ where: { id: job.id }, data: { status, finishedAt: new Date() } });
-  await ctx.log(`${saved} lugares salvos de ${scanned} analisados (${skippedByFilter} fora dos filtros), ${requests} requisições`);
+  await ctx.log(`${saved} lugares salvos de ${scanned} analisados (${skippedByFilter} fora dos filtros${p.requireWhatsapp ? `, ${withoutWhatsapp} sem WhatsApp` : ""}), ${requests} requisições`);
 
   return {
     searchJobId: job.id,
@@ -151,11 +176,14 @@ export async function huntLeads(ctx: TaskContext): Promise<Prisma.InputJsonValue
     saved,
     scanned,
     skippedByFilter,
+    withoutWhatsapp,
     requests,
     estimatedCostUsd: (requests * TEXT_SEARCH_COST_MICROS) / 1_000_000,
     complete: status === "COMPLETED",
     note:
-      saved < p.quantity
+      limitReached
+        ? `Limite de ${DAILY_CHECK_LIMIT} verificações de WhatsApp por dia atingido; o restante fica para amanhã.`
+        : saved < p.quantity
         ? "O Google não retornou lugares suficientes que atendam aos filtros nesta região."
         : "Sem site = o Google não informou site; isso não garante que a empresa não tenha um.",
   };
@@ -191,6 +219,7 @@ export async function refreshLeads(ctx: TaskContext): Promise<Prisma.InputJsonVa
         data: {
           phone: place.nationalPhoneNumber ?? lead.phone,
           phoneE164: toE164(place) ?? lead.phoneE164,
+          ...(toE164(place) && toE164(place) !== lead.phoneE164 ? { hasWhatsapp: null } : {}),
           website: place.websiteUri ?? null,
           websiteReported: place.websiteUri ? true : null,
           rating: place.rating ?? lead.rating,

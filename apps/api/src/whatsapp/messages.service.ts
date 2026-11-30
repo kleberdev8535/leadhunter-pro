@@ -3,7 +3,7 @@ import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { AppError, badRequest, notFound } from "../lib/errors.js";
 import { officeEvents } from "../office/events/office-events.js";
-import type { InboundMessage } from "./provider.js";
+import { phoneVariants, type InboundMessage } from "./provider.js";
 
 /** Pedidos de descadastro reconhecidos automaticamente (resposta curta e explícita). */
 const OPT_OUT = /^\s*(sair|parar|pare|stop|cancelar|descadastrar|remover|n[aã]o quero( mais)?( receber)?|n[aã]o tenho interesse|me tira( da lista)?|n[aã]o me (mande|envie) mais)\b/i;
@@ -11,7 +11,7 @@ export const isOptOut = (text: string) => OPT_OUT.test(text.trim());
 
 const TZ = "America/Sao_Paulo";
 /** Meia-noite de hoje no fuso de Brasília, como Date em UTC. */
-function startOfLocalDay(now = new Date()) {
+export function startOfLocalDay(now = new Date()) {
   const local = new Date(now.toLocaleString("en-US", { timeZone: TZ }));
   const offset = now.getTime() - local.getTime();
   local.setHours(0, 0, 0, 0);
@@ -45,9 +45,9 @@ export interface QueueInput {
 
 /**
  * Coloca uma mensagem individual na fila de envio, aplicando todas as travas de volume e de respeito
- * ao contato. Não existe envio em massa: cada chamada é um lead, revisado pelo usuário.
+ * ao contato. Cada chamada é um lead; o envio automático (outreach.service) passa por aqui, uma mensagem por vez.
  */
-export async function queueMessage(organizationId: string, userId: string, input: QueueInput) {
+export async function queueMessage(organizationId: string, userId: string | null, input: QueueInput) {
   const existing = await prisma.whatsAppMessage.findUnique({ where: { idempotencyKey: `${organizationId}:${input.idempotencyKey}` } });
   if (existing) return { message: serializeMessage(existing), duplicate: true };
 
@@ -127,6 +127,29 @@ export async function queueMessage(organizationId: string, userId: string, input
   return { message: serializeMessage(message), duplicate: false };
 }
 
+/** Depois do primeiro envio, o card anda sozinho para "Aguardando resposta". */
+async function moveToAwaitingReply(organizationId: string, leadId: string) {
+  const lead = await prisma.lead.findUnique({ where: { id: leadId }, include: { stage: true } });
+  if (!lead || !["new", "qualified", "first_contact"].includes(lead.stage.key)) return;
+  const stage = await prisma.pipelineStage.findFirst({ where: { pipelineId: lead.stage.pipelineId, key: "awaiting_reply" } });
+  if (!stage) return;
+  await prisma.lead.update({ where: { id: leadId }, data: { stageId: stage.id } });
+  await prisma.leadActivity.create({
+    data: { organizationId, leadId, type: "STAGE_CHANGED", description: `Movido para ${stage.name} após o envio da mensagem`, metadata: { from: lead.stage.key, to: stage.key } },
+  });
+}
+
+/** Avisa a equipe no sino quando um lead responde. */
+async function notifyReply(organizationId: string, lead: { id: string; companyName: string }, body: string) {
+  const members = await prisma.membership.findMany({ where: { organizationId }, select: { userId: true } });
+  for (const { userId } of members) {
+    const notification = await prisma.notification.create({
+      data: { organizationId, userId, title: `${lead.companyName} respondeu`.slice(0, 200), body: body.slice(0, 200), link: `/mensagens?lead=${lead.id}` },
+    });
+    officeEvents.publish(organizationId, "notification:new", { userId, notification });
+  }
+}
+
 type Sender = (organizationId: string) => Promise<{ provider: { sendText(to: string, body: string): Promise<string> } }>;
 
 /** Despachante: envia, uma por vez, as mensagens cujo horário chegou. */
@@ -156,9 +179,13 @@ export async function dispatchDue(getProvider: Sender) {
           }),
           prisma.lead.update({ where: { id: m.conversation.leadId }, data: { lastContactAt: new Date() } }),
         ]);
+        await moveToAwaitingReply(m.organizationId, m.conversation.leadId);
       }
       officeEvents.publish(m.organizationId, "message:updated", { message: serializeMessage(sent), conversationId: m.conversationId });
     } catch (err) {
+      if (m.conversation.leadId && /n[aã]o tem WhatsApp/i.test((err as Error).message)) {
+        await prisma.lead.update({ where: { id: m.conversation.leadId }, data: { hasWhatsapp: false } });
+      }
       const failed = await prisma.whatsAppMessage.update({ where: { id: m.id }, data: { status: "FAILED", error: (err as Error).message.slice(0, 500) } });
       officeEvents.publish(m.organizationId, "message:updated", { message: serializeMessage(failed), conversationId: m.conversationId });
       logger.warn({ err: (err as Error).message, messageId: m.id }, "falha no envio de WhatsApp");
@@ -171,12 +198,14 @@ export async function dispatchDue(getProvider: Sender) {
  * pelo sistema; chats pessoais do número conectado não são armazenados.
  */
 export async function handleInbound(organizationId: string, connectionId: string, msg: InboundMessage) {
-  const phone = msg.fromE164;
-  if (!phone) return;
-  let conversation = await prisma.whatsAppConversation.findUnique({ where: { connectionId_contactPhone: { connectionId, contactPhone: phone } } });
+  if (!msg.fromE164) return;
+  // O WhatsApp pode informar o celular sem o nono dígito: procura pelas duas formas.
+  const variants = phoneVariants(msg.fromE164);
+  let conversation = await prisma.whatsAppConversation.findFirst({ where: { connectionId, contactPhone: { in: variants } }, orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } } });
   const lead = conversation?.leadId
     ? await prisma.lead.findFirst({ where: { id: conversation.leadId, deletedAt: null } })
-    : await prisma.lead.findFirst({ where: { organizationId, phoneE164: phone, deletedAt: null } });
+    : await prisma.lead.findFirst({ where: { organizationId, phoneE164: { in: variants }, deletedAt: null } });
+  const phone = conversation?.contactPhone ?? lead?.phoneE164 ?? msg.fromE164;
   if (!conversation && !lead) return;
   conversation ??= await prisma.whatsAppConversation.create({ data: { organizationId, connectionId, contactPhone: phone, leadId: lead?.id } });
 
@@ -198,6 +227,7 @@ export async function handleInbound(organizationId: string, connectionId: string
       prisma.leadActivity.create({ data: { organizationId, leadId: lead.id, type: "REPLY_RECEIVED", description: "Resposta recebida no WhatsApp", metadata: { messageId: message.id } } }),
       prisma.lead.update({ where: { id: lead.id }, data: { lastContactAt: msg.timestamp } }),
     ]);
+    await notifyReply(organizationId, lead, msg.body);
   }
 
   if (isOptOut(msg.body)) {

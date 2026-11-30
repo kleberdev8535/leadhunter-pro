@@ -163,7 +163,7 @@ export function TasksView({ tasks, loading, onOpen, agentFilter, onClearAgent }:
       <div className="flex flex-wrap gap-1">
         {FILTERS.map((f) => (
           <button key={f.key} type="button" onClick={() => { setFilter(f.key); sessionStorage.setItem("lh-office-filter", f.key); }}
-            className={cn("rounded-full px-2.5 py-1 text-xs font-medium", filter === f.key ? "bg-primary text-white dark:text-slate-950" : "bg-surface-muted text-muted hover:text-foreground")}>
+            className={cn("rounded-full px-2.5 py-1 text-xs font-medium", filter === f.key ? "bg-primary-strong text-white" : "bg-surface-muted text-muted hover:text-foreground")}>
             {f.label}
           </button>
         ))}
@@ -219,7 +219,7 @@ export function LogsView({ agentFilter }: { agentFilter?: Agent | null }) {
   if (logs.isError) return <ErrorState message={logs.error.message} onRetry={() => void logs.refetch()} />;
   if (logs.data.length === 0) return <EmptyState icon={ScrollText} title="Sem logs" description="Cada passo executado pelos agentes é registrado aqui." className="py-8" />;
   return (
-    <div className="h-full overflow-y-auto rounded-xl bg-[#0b1120] p-3 font-mono text-[11px] leading-relaxed text-slate-300">
+    <div className="h-full overflow-y-auto rounded-xl bg-[#000000] p-3 font-mono text-[11px] leading-relaxed text-slate-300">
       {logs.data.map((l) => (
         <p key={l.id} className="break-words">
           <span className="text-slate-500">{new Date(l.createdAt).toLocaleTimeString("pt-BR")}</span>{" "}

@@ -81,6 +81,7 @@ export async function qualifyLeads(ctx: TaskContext): Promise<Prisma.InputJsonVa
           phoneE164: (d.phoneE164 as string | null) ?? null,
           phone: (d.phone as string | null) ?? null,
           niche: (d.niche as string | null) ?? null,
+          category: (d.category as string | null) ?? null,
           city: (d.city as string | null) ?? null,
           rating: (d.rating as number | null) ?? null,
           reviewCount: (d.reviewCount as number | null) ?? null,

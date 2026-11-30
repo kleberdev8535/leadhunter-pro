@@ -25,6 +25,7 @@ export interface LeadCard {
   phoneE164: string | null;
   website: string | null;
   websiteReported: boolean | null;
+  hasWhatsapp: boolean | null;
   score: number;
   interest: Interest;
   stageId: string;

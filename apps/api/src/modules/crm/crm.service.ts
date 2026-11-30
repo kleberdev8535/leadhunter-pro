@@ -49,6 +49,8 @@ const leadCardSelect = {
   phoneE164: true,
   website: true,
   websiteReported: true,
+  hasWhatsapp: true,
+  outreach: { where: { kind: "INITIAL", status: { in: ["PENDING" as const, "QUEUED" as const] } }, select: { id: true } },
   score: true,
   interest: true,
   stageId: true,
@@ -67,11 +69,13 @@ const toCard = (l: LeadCardRow) => ({
   tags: l.tags.map((t) => t.tag),
   nextTask: l.tasks[0] ?? null,
   tasks: undefined,
+  scheduled: l.outreach.length > 0,
+  outreach: undefined,
 });
 
 export async function listLeads(
   organizationId: string,
-  q: { q?: string; niche?: string; city?: string; ownerId?: string; tagId?: string; sort: string; limit: number },
+  q: { q?: string; niche?: string; city?: string; ownerId?: string; tagId?: string; whatsapp?: string; contacted?: string; sort: string; limit: number },
 ) {
   const digits = q.q?.replace(/\D/g, "") ?? "";
   const where: Prisma.LeadWhereInput = {
@@ -80,6 +84,16 @@ export async function listLeads(
     niche: q.niche || undefined,
     city: q.city ? { equals: q.city, mode: "insensitive" } : undefined,
     ownerId: q.ownerId,
+    hasWhatsapp: q.whatsapp === "yes" ? true : q.whatsapp === "no" ? false : undefined,
+    ...(q.contacted === "no"
+      ? {
+          phoneE164: { not: null },
+          lastContactAt: null,
+          AND: [{ OR: [{ hasWhatsapp: null }, { hasWhatsapp: true }] }],
+          stage: { kind: "OPEN" as const },
+          conversations: { none: { messages: { some: { direction: "OUTBOUND" as const, status: { not: "FAILED" as const } } } } },
+        }
+      : {}),
     tags: q.tagId ? { some: { tagId: q.tagId } } : undefined,
     ...(q.q
       ? {
@@ -202,7 +216,7 @@ export async function updateLead(organizationId: string, actorId: string, id: st
       where: { id },
       data: {
         ...data,
-        ...(phoneE164 !== undefined ? { phoneE164 } : {}),
+        ...(phoneE164 !== undefined ? { phoneE164, ...(phoneE164 !== lead.phoneE164 ? { hasWhatsapp: null } : {}) } : {}),
         ...(input.website !== undefined ? { websiteReported: input.website ? true : lead.websiteReported === true ? null : lead.websiteReported } : {}),
       },
     });
@@ -385,6 +399,7 @@ interface ResultData {
   reviewCount: number | null;
   googleMapsUrl: string | null;
   fetchedAt: string;
+  hasWhatsapp?: boolean | null;
 }
 
 /**
@@ -434,6 +449,7 @@ export async function createLeadsFromResults(organizationId: string, results: Se
             country: "Brasil",
             phone: d.phone,
             phoneE164: d.phoneE164,
+            hasWhatsapp: d.hasWhatsapp ?? null,
             website: d.website,
             websiteReported: d.website ? true : null,
             googleMapsUrl: d.googleMapsUrl,

@@ -12,6 +12,7 @@ import { OfficeBridge, type OfficeAgent } from "./bridge";
 import { useOfficeRealtime } from "./useOfficeRealtime";
 import { STATUS_LABEL } from "./agents/behavior";
 import { CommandCenter } from "./components/CommandCenter";
+import { OutreachCard } from "@/pages/messages/OutreachCard";
 import { ActiveMission, MissionsView } from "./components/MissionPanel";
 import { AGENT_STATUS_DOT, AgentAvatar, AgentDetailsDialog, AgentPanel, HistoryView, LogsView, ReportsView, TaskDialog, TasksView } from "./components/panels";
 import { formatDuration, type Agent, type OfficeStats, type Task } from "./types";
@@ -32,26 +33,32 @@ const TABS: { id: Tab; label: string }[] = [
 function GameCanvas({ bridge }: { bridge: OfficeBridge }) {
   const ref = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let game: { destroy: (b: boolean) => void } | null = null;
+    let game: { destroy: () => void } | null = null;
     let cancelled = false;
     const off = bridge.onUi("ready", () => setReady(true));
-    // Phaser é carregado sob demanda para não pesar nas outras páginas.
-    void import("./createOfficeGame").then(({ createOfficeGame }) => {
-      if (!cancelled) game = createOfficeGame(el, bridge);
-    });
+    // O 3D é carregado sob demanda para não pesar nas outras páginas.
+    void import("./building/createBuilding")
+      .then(({ createBuilding }) => {
+        if (!cancelled) game = createBuilding(el, bridge);
+      })
+      .catch((err: unknown) => {
+        console.error(err);
+        if (!cancelled) setFailed(true);
+      });
     return () => {
       cancelled = true;
       off();
-      game?.destroy(true);
+      game?.destroy();
     };
   }, [bridge]);
   return (
     <>
       <div ref={ref} className="absolute inset-0" data-testid="office-canvas" />
-      {!ready && <div className="absolute inset-0 flex items-center justify-center bg-[#1b1f2a] font-mono text-xs text-slate-400">Montando o escritório…</div>}
+      {!ready && <div className="absolute inset-0 flex items-center justify-center bg-[#000000] font-mono text-xs text-slate-400">{failed ? "Não foi possível abrir o 3D neste navegador. Ative a aceleração de hardware (WebGL)." : "Montando o escritório…"}</div>}
     </>
   );
 }
@@ -71,7 +78,7 @@ export function OfficePage() {
   const [hover, setHover] = useState<{ id: string; x: number; y: number } | null>(null);
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  // Tela cheia só do escritório; o Phaser reajusta o zoom sozinho no evento de resize.
+  // Tela cheia só do escritório; o prédio se ajusta sozinho ao novo tamanho.
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void stageRef.current?.requestFullscreen().catch(() => undefined);
@@ -121,9 +128,9 @@ export function OfficePage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 rounded-2xl bg-[#0F172A] p-4 text-white sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 rounded-2xl bg-[#000000] p-4 text-white sm:flex-row sm:items-center">
         <div className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#6366F1] to-[#8B5CF6] shadow-lg shadow-indigo-500/30">
+          <div className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#ff3344] to-[#c20018] shadow-lg shadow-[#ff1f35]/40">
             <Bot className="size-5" />
           </div>
           <div>
@@ -144,6 +151,7 @@ export function OfficePage() {
       </div>
 
       <ActiveMission onNew={() => setCommand({ open: true })} />
+      <OutreachCard />
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
         {kpis.map((k) => (
@@ -157,8 +165,8 @@ export function OfficePage() {
         ))}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
-        <Card ref={stageRef} className="relative aspect-[13/7] w-full overflow-hidden bg-[#1b1f2a] [&:fullscreen]:aspect-auto [&:fullscreen]:rounded-none">
+      <div className="space-y-4">
+        <Card ref={stageRef} className="relative aspect-[4/3] md:aspect-[16/9] w-full overflow-hidden bg-[#000000] [&:fullscreen]:aspect-auto [&:fullscreen]:rounded-none">
           {agents.isError ? (
             <ErrorState message={agents.error.message} onRetry={() => void agents.refetch()} />
           ) : (
@@ -189,10 +197,10 @@ export function OfficePage() {
               </motion.div>
             )}
           </AnimatePresence>
-          <p className="pointer-events-none absolute bottom-2 left-3 font-mono text-[10px] text-slate-500">Clique num agente para ver detalhes · duplo clique abre a ficha · role para zoom</p>
+          <p className="pointer-events-none absolute bottom-2 left-3 font-mono text-[10px] text-slate-500">Clique num agente para ver detalhes · duplo clique abre a ficha · arraste para girar · role para zoom</p>
         </Card>
 
-        <Card className="flex h-[70vh] flex-col overflow-hidden xl:h-0 xl:min-h-full">
+        <Card className="flex h-[60vh] min-h-96 flex-col overflow-hidden">
           <div className="flex gap-1 overflow-x-auto border-b px-2 pt-2" role="tablist">
             {TABS.map((t) => (
               <button key={t.id} role="tab" aria-selected={tab === t.id} type="button" onClick={() => setTab(t.id)}

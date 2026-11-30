@@ -48,10 +48,10 @@ function stepResult(run: TeamRun, key: TeamRunStep["key"]): string | null {
   const r = run.summary[key] as Record<string, number> | undefined;
   if (!r) return null;
   switch (key) {
-    case "hunter": return `${r.saved ?? 0} encontradas`;
+    case "hunter": return `${r.saved ?? 0} encontradas${r.withoutWhatsapp ? ` · ${r.withoutWhatsapp} sem WhatsApp descartadas` : ""}`;
     case "scout": return `${r.high ?? 0} alto · ${r.medium ?? 0} médio`;
     case "atlas": return `${r.created ?? 0} no CRM${r.duplicates ? ` · ${r.duplicates} já existiam` : ""}`;
-    case "writer": return `${(r.drafts as unknown as unknown[] | undefined)?.length ?? 0} rascunhos`;
+    case "writer": return `${(r.drafts as unknown as unknown[] | undefined)?.length ?? 0} mensagens${r.scheduled ? ` · ${r.scheduled} na fila de envio` : ""}`;
     case "metrics": return "relatório pronto";
   }
 }

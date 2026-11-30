@@ -200,7 +200,7 @@ export function LeadDrawer({ leadId, onClose, options }: { leadId: string | null
   return (
     <D.Root open={!!leadId} onOpenChange={(o) => !o && onClose()}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-40 bg-slate-950/30" />
+        <D.Overlay className="fixed inset-0 z-40 bg-black/70" />
         <D.Content className="fixed inset-y-0 right-0 z-50 flex w-full max-w-lg flex-col border-l bg-surface shadow-2xl data-[state=open]:animate-[slide-in_0.2s_ease-out]">
           <div className="flex items-start gap-3 border-b p-5">
             <div className="min-w-0 flex-1">

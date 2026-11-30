@@ -14,6 +14,8 @@ export interface TeamRunInput {
   minScore: number;
   messageKind: "INITIAL" | "NO_WEBSITE";
   writeMessages: boolean;
+  autoSend?: boolean;
+  legalBasis?: "LEGITIMATE_INTEREST";
   report: boolean;
   description?: string;
   idempotencyKey: string;
@@ -32,7 +34,7 @@ function stepsFor(input: TeamRunInput): StepDef[] {
     { key: "scout", taskType: "QUALIFY_LEADS", title: "Qualificar as empresas encontradas" },
     { key: "atlas", taskType: "IMPORT_TO_CRM", title: "Registrar no CRM" },
   ];
-  if (input.writeMessages) steps.push({ key: "writer", taskType: "GENERATE_MESSAGES", title: "Preparar as mensagens" });
+  if (input.writeMessages) steps.push({ key: "writer", taskType: "GENERATE_MESSAGES", title: input.autoSend ? "Escrever e programar os envios" : "Preparar as mensagens" });
   if (input.report) steps.push({ key: "metrics", taskType: "GENERATE_REPORT", title: "Gerar o relatório" });
   return steps;
 }
@@ -63,7 +65,7 @@ async function publish(runId: string) {
 }
 
 /** Parâmetros de cada passo, usando o resultado dos anteriores (a busca do Hunter é a origem de tudo). */
-function paramsFor(step: StepDef, input: TeamRunInput, searchTaskId: string | null): CreateTaskInput["parameters"] {
+function paramsFor(runId: string, step: StepDef, input: TeamRunInput, searchTaskId: string | null): CreateTaskInput["parameters"] {
   switch (step.taskType) {
     case "SEARCH_LEADS":
       return input.search;
@@ -72,7 +74,7 @@ function paramsFor(step: StepDef, input: TeamRunInput, searchTaskId: string | nu
     case "IMPORT_TO_CRM":
       return { searchTaskId: searchTaskId!, onlyWithoutWebsite: false, minScore: input.minScore };
     case "GENERATE_MESSAGES":
-      return { kind: input.messageKind, searchTaskId: searchTaskId!, minScore: 0, limit: 50 };
+      return { kind: input.messageKind, searchTaskId: searchTaskId!, minScore: 0, limit: 250, autoSend: input.autoSend ?? false, legalBasis: input.legalBasis, teamRunId: runId };
     case "GENERATE_REPORT":
       return { days: 30 };
     default:
@@ -85,7 +87,7 @@ async function enqueueStep(run: TeamRun, index: number, userId: string, searchTa
   const step = stepsFor(input)[index]!;
   const { task } = await createTask(run.organizationId, userId, {
     taskType: step.taskType,
-    parameters: paramsFor(step, input, searchTaskId),
+    parameters: paramsFor(run.id, step, input, searchTaskId),
     title: `${step.title} — ${run.title}`,
     priority: 3,
     idempotencyKey: `team:${run.id}:${index}`,
@@ -105,7 +107,7 @@ export async function createTeamRun(organizationId: string, userId: string, inpu
     }
   }
   const steps = stepsFor(input);
-  const site = input.search.website === "without" ? " sem site" : "";
+  const site = input.search.website === "without" ? " sem site" : input.search.website === "with" ? " com site" : "";
   const run = await prisma.teamRun.create({
     data: {
       organizationId,
@@ -200,6 +202,8 @@ export async function cancelTeamRun(organizationId: string, id: string) {
   if (["COMPLETED", "FAILED", "CANCELLED"].includes(run.status)) throw conflict("A missão já terminou");
   const current = run.tasks.find((t) => ["QUEUED", "RUNNING", "PAUSED", "PENDING"].includes(t.status));
   await prisma.teamRun.update({ where: { id }, data: { status: "CANCELLED", error: "Cancelada pelo usuário", completedAt: new Date() } });
+  // As mensagens que ainda não saíram também param.
+  await prisma.outreachItem.updateMany({ where: { organizationId, teamRunId: id, status: "PENDING" }, data: { status: "CANCELLED", reason: "Missão cancelada" } });
   if (current) await cancelTask(organizationId, current.id).catch(() => undefined);
   await publish(id);
   return getTeamRun(organizationId, id);

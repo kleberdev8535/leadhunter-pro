@@ -2,12 +2,15 @@
  * Regras de qualificação do Scout. Cada ponto vem de um dado que existe no lead; nada é inferido
  * sobre faturamento, porte ou necessidade. As razões são mostradas ao usuário como estão aqui.
  */
+import { isFood } from "../niches.js";
+
 export interface ScoringInput {
   website: string | null;
   websiteReported: boolean | null;
   phoneE164: string | null;
   phone: string | null;
   niche: string | null;
+  category?: string | null;
   city: string | null;
   rating: number | null;
   reviewCount: number | null;
@@ -32,12 +35,14 @@ export function scoreLead(lead: ScoringInput, config: ScoringConfig): ScoreResul
   const reasons: ScoreResult["reasons"] = [];
   const add = (points: number, reason: string) => reasons.push({ points, reason });
 
-  if (!lead.website) add(25, "Nenhum site informado no Google (confirmar antes de abordar)");
-  if (lead.phoneE164 || lead.phone) add(20, "Telefone disponível");
-  if (lead.niche && config.favoriteNiches.some((n) => norm(n) === norm(lead.niche!))) add(15, "Nicho entre os favoritos");
+  // Ter ou não site não pontua: a plaquinha NFC serve para os dois casos.
+  if (isFood(lead.niche) || isFood(lead.category)) add(20, "Ramo de alimentação");
+  if (lead.phoneE164 || lead.phone) add(25, "Telefone disponível");
+  if (lead.niche && config.favoriteNiches.some((n) => norm(n) === norm(lead.niche!))) add(5, "Nicho entre os favoritos");
   if (lead.city && config.targetCities.some((c) => norm(c) === norm(lead.city!))) add(10, "Cidade-alvo");
-  if (lead.rating !== null && lead.rating >= 4) add(5, `Avaliação ${lead.rating.toFixed(1)} no Google`);
-  if (lead.reviewCount !== null && lead.reviewCount >= 20) add(5, `${lead.reviewCount} avaliações (negócio ativo)`);
+  if (lead.rating !== null && lead.rating >= 4) add(10, `Avaliação ${lead.rating.toFixed(1)} no Google`);
+  if (lead.reviewCount !== null && lead.reviewCount >= 20) add(10, `${lead.reviewCount} avaliações (negócio ativo)`);
+  if (lead.reviewCount !== null && lead.reviewCount >= 100) add(5, "Movimento alto (100+ avaliações)");
   if (lead.replied) add(10, "Já respondeu a um contato");
   if (lead.interested) add(10, "Demonstrou interesse");
 

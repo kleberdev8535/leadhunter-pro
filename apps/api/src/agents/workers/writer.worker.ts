@@ -2,6 +2,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { PermanentError } from "../../tasks/task.errors.js";
 import type { TaskContext } from "../../tasks/task-context.js";
+import { scheduleInitial } from "../../whatsapp/outreach.service.js";
 import { generateMessagesParams, type GenerateMessagesParams } from "../../tasks/task.schemas.js";
 
 export type MessageKind = GenerateMessagesParams["kind"];
@@ -18,44 +19,38 @@ export interface TemplateVars {
   doGoogle?: boolean;
 }
 
-/**
- * Argumento por nicho: fala do que um site/presença digital costuma permitir naquele tipo de negócio.
- * É uma possibilidade genérica, nunca uma afirmação sobre a empresa ("vocês perdem clientes" etc.).
- */
+const PRODUCT = "uma plaquinha com NFC para as mesas: o cliente aproxima o celular, abre o cardápio online e já faz o pedido por ali";
+
+/** Argumento por tipo de casa. É uma possibilidade genérica, nunca uma afirmação sobre a empresa. */
 const NICHE_ANGLES: { match: RegExp; angle: string }[] = [
-  { match: /barbearia|sal[aã]o|beleza|est[eé]tica/i, angle: "um site com agendamento online e os serviços com preço ajuda novos clientes a marcar horário sem precisar ligar" },
-  { match: /odonto|cl[ií]nica|m[eé]dic|sa[uú]de|fisio/i, angle: "um site com os tratamentos e agendamento de consultas passa mais confiança para quem pesquisa no Google" },
-  { match: /academia|personal|crossfit|pilates/i, angle: "uma página com planos, horários e aula experimental facilita a decisão de quem está procurando onde treinar" },
-  { match: /restaurante|pizzaria|lanchonete|hamburgueria|delivery/i, angle: "um site com cardápio e link direto para pedidos ajuda quem encontra vocês no Google a pedir na hora" },
-  { match: /oficina|mec[aâ]nic|auto/i, angle: "uma página com os serviços e um botão de orçamento pelo WhatsApp ajuda quem está com o carro parado a decidir rápido" },
-  { match: /imobili|corretor/i, angle: "um site com os imóveis organizados e filtros de busca ajuda a captar contatos de quem está procurando" },
-  { match: /advoga|jur[ií]dic/i, angle: "um site com as áreas de atuação e um canal de contato direto transmite credibilidade a quem busca orientação" },
-  { match: /contab/i, angle: "um site com os serviços e um canal para novos clientes ajuda a captar empresas que estão procurando contador" },
-  { match: /pet/i, angle: "um site com os serviços, agendamento de banho e tosa e localização facilita para os tutores da região" },
-  { match: /roupa|loja|moda|boutique/i, angle: "um catálogo online com as novidades ajuda a vender também para quem não pode ir até a loja" },
-  { match: /escola|curso|ensino/i, angle: "um site com as turmas, valores e um formulário de matrícula ajuda as famílias a conhecerem a escola" },
+  { match: /pizza|hamburg|lanch|pastel/i, angle: "ajuda a agilizar os pedidos nos horários de pico" },
+  { match: /\bbar(es)?\b|petisc/i, angle: "deixa mais fácil pedir a próxima rodada sem esperar o garçom" },
+  { match: /caf[eé]|padaria|doceria|confeit|sorvet|a[cç]a[ií]/i, angle: "ajuda a diminuir a fila do balcão e a mostrar as novidades do dia" },
+  { match: /marmit|delivery/i, angle: "facilita para quem retira no local já ver o cardápio do dia e pedir" },
 ];
 
 export function nicheAngle(nicho: string | null | undefined): string {
-  return (nicho && NICHE_ANGLES.find((n) => n.match.test(nicho))?.angle) || "uma presença digital bem organizada ajuda novos clientes a encontrarem e confiarem no negócio";
+  return (nicho && NICHE_ANGLES.find((n) => n.match.test(nicho))?.angle) || "ajuda a agilizar o atendimento e dispensa reimprimir cardápio a cada mudança";
 }
 
 const greet = (v: TemplateVars) => (v.contato ? `Olá, ${v.contato.split(" ")[0]}, tudo bem?` : "Olá, tudo bem?");
+const OPT_OUT_LINE = "Se preferir não receber mensagens, é só responder SAIR.";
+const found = (v: TemplateVars) => (v.doGoogle === false ? `Estou entrando em contato com ${v.empresa}` : `Encontrei ${v.empresa} no Google`) + (v.cidade ? `, em ${v.cidade}` : "");
 
 /**
  * Templates fixos, gerados no backend (sem IA). Regra: só afirmar o que o sistema sabe de verdade.
- * Nunca dizer que "analisou o site" nem inventar números; no máximo, que o perfil no Google não informa site.
+ * Nunca dizer que "analisou" a casa nem inventar números.
  */
 const TEMPLATES: Record<MessageKind, (v: TemplateVars) => string> = {
   INITIAL: (v) =>
-    `${greet(v)} Meu nome é ${v.remetente} e trabalho com ${v.servico}. ${v.doGoogle === false ? `Estou entrando em contato com a ${v.empresa}` : `Vi a ${v.empresa} no Google`}${v.cidade ? ` aqui em ${v.cidade}` : ""} e acredito que ${nicheAngle(v.nicho)}. Posso compartilhar uma sugestão rápida?`,
+    `${greet(v)} Sou ${v.remetente} e trabalho com ${v.servico}. ${found(v)}, e queria apresentar ${PRODUCT}. ${v.temSite ? "Ela funciona junto com o site que vocês já têm e" : "Não precisa ter site, e"} ${nicheAngle(v.nicho)}. Posso te mandar um exemplo de como fica?\n\n${OPT_OUT_LINE}`,
   NO_WEBSITE: (v) =>
     // Só fala de "perfil do Google sem site" quando o lead veio de lá e o Google não informou site.
     v.temSite || v.doGoogle === false
       ? TEMPLATES.INITIAL(v)
-      : `${greet(v)} Sou ${v.remetente} e trabalho com ${v.servico}. Vi o perfil da ${v.empresa} no Google e não encontrei um site informado nele. Pensando no seu tipo de negócio, ${nicheAngle(v.nicho)}. Posso te mostrar como ficaria?`,
+      : `${greet(v)} Sou ${v.remetente} e trabalho com ${v.servico}. ${found(v)} e não encontrei um site informado no perfil. Trabalho com ${PRODUCT}. Não precisa ter site, e ${nicheAngle(v.nicho)}. Posso te mandar um exemplo de como fica?\n\n${OPT_OUT_LINE}`,
   FOLLOW_UP: (v) =>
-    `Olá! Aqui é ${v.remetente} de novo. Passando para saber se conseguiu ver minha mensagem sobre ${v.servico} para a ${v.empresa}. Se não for o momento, sem problemas — é só me avisar.`,
+    `Olá! Aqui é ${v.remetente} de novo. Conseguiu ver minha mensagem sobre a plaquinha NFC com cardápio e pedido online para ${v.empresa}? Posso te mandar um exemplo. Se não for o momento, sem problemas: é só responder SAIR que não escrevo mais.`,
   MEETING: (v) =>
     `Olá! Para eu entender melhor a ${v.empresa} e mostrar uma proposta sob medida, que tal uma conversa rápida de 15 minutos? Me diga o melhor dia e horário para você.`,
   PROPOSAL: (v) =>
@@ -64,14 +59,24 @@ const TEMPLATES: Record<MessageKind, (v: TemplateVars) => string> = {
     `Olá! Como não tivemos retorno, vou encerrar meu contato por aqui para não incomodar. Se no futuro a ${v.empresa} precisar de ${v.servico}, fico à disposição. Obrigado!`,
 };
 
-export function renderTemplate(kind: MessageKind, vars: TemplateVars): string {
+/** Texto próprio do usuário (Configurações → Prospecção) para a primeira mensagem. */
+export function renderCustom(template: string, v: TemplateVars): string {
+  const values: Record<string, string> = { empresa: v.empresa, cidade: v.cidade ?? "", remetente: v.remetente, servico: v.servico, contato: v.contato ?? "" };
+  const text = template.replace(/\{(\w+)\}/g, (all, k: string) => values[k] ?? all).trim();
+  // A saída precisa estar sempre presente na primeira abordagem.
+  return /\bsair\b/i.test(text) ? text : `${text}\n\n${OPT_OUT_LINE}`;
+}
+
+export function renderTemplate(kind: MessageKind, vars: TemplateVars, custom?: string | null): string {
+  if (custom && (kind === "INITIAL" || kind === "NO_WEBSITE")) return renderCustom(custom, vars);
   return TEMPLATES[kind](vars);
 }
 
 /** Perfil comercial da organização (Configurações → Prospecção): quem assina e o que oferece. */
 export async function commercialProfile(organizationId: string) {
   const cfg = await prisma.aIConfiguration.findUnique({ where: { organizationId }, select: { senderName: true, serviceOffered: true } });
-  return { senderName: cfg?.senderName ?? null, serviceOffered: cfg?.serviceOffered ?? null };
+  const s = await prisma.organizationSettings.findUnique({ where: { organizationId }, select: { outreachTemplate: true } });
+  return { senderName: cfg?.senderName ?? null, serviceOffered: cfg?.serviceOffered ?? null, template: s?.outreachTemplate ?? null };
 }
 
 /** Uma mensagem para um lead específico (botão "Gerar mensagem" da Central de Mensagens). */
@@ -93,7 +98,7 @@ export async function composeForLead(organizationId: string, leadId: string, kin
     nicho: lead.niche ?? lead.category,
     contato: lead.contactName,
     doGoogle: !!lead.placeId,
-  });
+  }, profile.template);
 }
 
 /** WriterWorker → GENERATE_MESSAGES: rascunhos personalizados. Não envia nada. */
@@ -130,6 +135,7 @@ export async function writeMessages(ctx: TaskContext): Promise<Prisma.InputJsonV
 
   const drafts: { leadId: string; companyName: string; body: string }[] = [];
   let suppressed = 0;
+  let scheduled = 0;
   for (const [i, lead] of leads.entries()) {
     if (lead.phoneE164 && blocked.has(lead.phoneE164)) {
       suppressed++;
@@ -144,19 +150,20 @@ export async function writeMessages(ctx: TaskContext): Promise<Prisma.InputJsonV
       nicho: lead.niche ?? lead.category,
       contato: lead.contactName,
       doGoogle: !!lead.placeId,
-    });
+    }, profile.template);
     await prisma.leadActivity.create({
       data: {
         organizationId: org,
         leadId: lead.id,
         type: "MESSAGE_PREPARED",
-        description: "Mensagem preparada pelo Writer (aguarda revisão)",
+        description: p.autoSend ? "Mensagem preparada pelo Writer (envio automático)" : "Mensagem preparada pelo Writer (aguarda revisão)",
         metadata: { kind: p.kind, body, taskId: ctx.task.id },
       },
     });
+    if (p.autoSend && (await scheduleInitial(org, { leadId: lead.id, body, createdById: ctx.task.createdById, teamRunId: p.teamRunId }))) scheduled++;
     drafts.push({ leadId: lead.id, companyName: lead.companyName, body });
     await ctx.progress(((i + 1) / leads.length) * 100);
   }
-  await ctx.log(`${drafts.length} rascunhos criados${suppressed ? `, ${suppressed} leads na lista de bloqueio ignorados` : ""}. Nenhuma mensagem foi enviada.`);
-  return { drafts, suppressed, sent: 0 };
+  await ctx.log(`${drafts.length} rascunhos criados${suppressed ? `, ${suppressed} leads na lista de bloqueio ignorados` : ""}. ${p.autoSend ? `${scheduled} programadas para envio automático.` : "Nenhuma mensagem foi enviada."}`);
+  return { drafts, suppressed, scheduled, sent: 0 };
 }

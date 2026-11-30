@@ -1,6 +1,6 @@
 import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, type WASocket } from "baileys";
 import pino from "pino";
-import { e164ToJid, jidToE164, type ProviderEvents, type WhatsAppProvider } from "../provider.js";
+import { phoneVariants, e164ToJid, jidToE164, type ProviderEvents, type WhatsAppProvider } from "../provider.js";
 import { usePostgresAuthState } from "./auth-state.js";
 
 const silent = pino({ level: "silent" });
@@ -90,6 +90,20 @@ export class BaileysProvider implements WhatsAppProvider {
     const sent = await this.sock.sendMessage(exists.jid, { text: body });
     if (!sent?.key.id) throw new Error("O WhatsApp não confirmou o envio");
     return sent.key.id;
+  }
+
+  async checkNumbers(phonesE164: string[]) {
+    if (!this.sock) throw new Error("WhatsApp não conectado");
+    const results = await this.sock.onWhatsApp(...phonesE164.map(e164ToJid));
+    // Sem resposta não é o mesmo que "não tem WhatsApp": não grava resultado errado.
+    if (!results) throw new Error("O WhatsApp não respondeu à verificação. Tente de novo em alguns minutos.");
+    const alive = new Set<string>();
+    for (const r of results) {
+      const phone = r.exists ? jidToE164(r.jid) : null;
+      if (phone) for (const v of phoneVariants(phone)) alive.add(v);
+      else if (r.exists) throw new Error("O WhatsApp devolveu um contato sem telefone; verificação interrompida.");
+    }
+    return new Set(phonesE164.filter((p) => alive.has(p)));
   }
 
   async logout() {

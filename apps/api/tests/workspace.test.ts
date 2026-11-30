@@ -21,7 +21,7 @@ describe("Gerar mensagem (backend, sem IA externa)", () => {
     const ok = await api().post("/api/whatsapp/compose").set(auth(token)).send({ leadId: l.id, kind: "INITIAL" }).expect(200);
     expect(ok.body.body).toContain("Barbearia Alfa");
     expect(ok.body.body).toContain("Lucas");
-    expect(ok.body.body).toMatch(/agendamento online/); // argumento do nicho de barbearia
+    expect(ok.body.body).toMatch(/plaquinha com NFC/);
     expect(ok.body.body).not.toMatch(/analis/i);
   });
 

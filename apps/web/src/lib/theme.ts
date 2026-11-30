@@ -18,7 +18,7 @@ export function useTheme() {
     const next: Theme = read() === "dark" ? "light" : "dark";
     document.documentElement.classList.toggle("dark", next === "dark");
     try {
-      localStorage.setItem("lh-theme", next);
+      localStorage.setItem("lh-theme2", next);
     } catch {
       /* modo privado: segue sem persistir */
     }

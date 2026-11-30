@@ -32,9 +32,10 @@ interface Filters {
   city: string;
   ownerId: string;
   tagId: string;
+  whatsapp: string;
   sort: "recent" | "oldest" | "score" | "lastContact";
 }
-const EMPTY: Filters = { q: "", niche: "", city: "", ownerId: "", tagId: "", sort: "recent" };
+const EMPTY: Filters = { q: "", niche: "", city: "", ownerId: "", tagId: "", whatsapp: "", sort: "recent" };
 const selectCls = "h-9 rounded-lg border bg-surface px-2.5 text-sm shadow-xs focus:border-primary focus:outline-none";
 
 function useDebounced<T>(value: T, ms = 300) {
@@ -64,7 +65,7 @@ function CardBody({ lead, dragging }: { lead: LeadCard; dragging?: boolean }) {
         </div>
       )}
       <div className="mt-2.5 space-y-1 text-[11px] text-muted">
-        {lead.phone && <p className="flex items-center gap-1.5"><Phone className="size-3" />{lead.phone}</p>}
+        {lead.phone && <p className="flex items-center gap-1.5"><Phone className="size-3" />{lead.phone}{lead.hasWhatsapp === true && <span className="text-success">· WhatsApp</span>}{lead.hasWhatsapp === false && <span className="text-danger">· sem WhatsApp</span>}</p>}
         <p className="flex items-center gap-1.5">
           {lead.website ? <><Globe className="size-3 text-success" /> Tem site</> : <><GlobeLock className="size-3" /> Sem site informado</>}
         </p>
@@ -241,6 +242,26 @@ export function CrmPage() {
     move.mutate({ id, stageId, index });
   };
 
+  // Verifica em lotes até acabar; se o limite diário chegar, o que já foi conferido fica salvo.
+  const verify = useMutation({
+    mutationFn: async () => {
+      let yes = 0;
+      let no = 0;
+      for (;;) {
+        const r = await api<{ withWhatsapp: number; without: number; remaining: number }>("/api/whatsapp/verify-leads", { method: "POST" });
+        yes += r.withWhatsapp;
+        no += r.without;
+        if (r.remaining === 0 || r.withWhatsapp + r.without === 0) return { yes, no };
+      }
+    },
+    onSuccess: ({ yes, no }) => {
+      toast.success(yes + no === 0 ? "Todos os leads com telefone já estavam verificados" : `${yes} com WhatsApp · ${no} sem WhatsApp`);
+      setFilters((f) => ({ ...f, whatsapp: "yes" }));
+    },
+    onError: (e) => toast.error(e.message),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["crm"] }),
+  });
+
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => setFilters((f) => ({ ...f, [k]: v }));
   const active = Object.entries(filters).some(([k, v]) => k !== "sort" && v);
   const total = leads.data?.length ?? 0;
@@ -252,7 +273,10 @@ export function CrmPage() {
           <h1 className="text-2xl font-semibold tracking-tight">CRM Kanban</h1>
           <p className="mt-1 text-sm text-muted">{total} lead{total === 1 ? "" : "s"} no funil. Arraste os cards entre as etapas.</p>
         </div>
-        <Button onClick={() => setCreating(true)}><Plus /> Novo lead</Button>
+        <div className="flex gap-2">
+          <Button variant="secondary" loading={verify.isPending} onClick={() => verify.mutate()}><MessageCircle /> {verify.isPending ? "Verificando…" : "Verificar WhatsApp"}</Button>
+          <Button onClick={() => setCreating(true)}><Plus /> Novo lead</Button>
+        </div>
       </div>
 
       <Card className="flex flex-wrap items-center gap-2 p-3">
@@ -275,6 +299,11 @@ export function CrmPage() {
         <select className={selectCls} value={filters.tagId} onChange={(e) => set("tagId", e.target.value)} aria-label="Etiqueta">
           <option value="">Todas as etiquetas</option>
           {options.data?.tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        <select className={selectCls} value={filters.whatsapp} onChange={(e) => set("whatsapp", e.target.value)} aria-label="WhatsApp">
+          <option value="">Com e sem WhatsApp</option>
+          <option value="yes">Só com WhatsApp</option>
+          <option value="no">Só sem WhatsApp</option>
         </select>
         <select className={selectCls} value={filters.sort} onChange={(e) => set("sort", e.target.value as Filters["sort"])} aria-label="Ordenação">
           <option value="recent">Ordem do quadro</option>

@@ -37,6 +37,7 @@ interface Form {
   quantity: number;
   website: "any" | "with" | "without";
   requirePhone: boolean;
+  requireWhatsapp: boolean;
   minRating: string;
   minReviews: string;
   onlyNotInCrm: boolean;
@@ -56,16 +57,16 @@ interface Form {
 }
 
 const initialForm: Form = {
-  niches: ["barbearias"], customNiche: "", city: "", state: "SP", neighborhood: "", quantity: 50, website: "any",
-  requirePhone: false, minRating: "", minReviews: "", onlyNotInCrm: true, searchTaskId: "", sourceKind: "search",
+  niches: ["restaurantes"], customNiche: "", city: "", state: "SP", neighborhood: "", quantity: 50, website: "any",
+  requirePhone: true, requireWhatsapp: true, minRating: "", minReviews: "", onlyNotInCrm: true, searchTaskId: "", sourceKind: "search",
   stageKey: "new", targetCities: "", onlyWithoutWebsite: false, moveQualified: true, messageKind: "INITIAL",
-  senderName: "", serviceOffered: "desenvolvimento de sites e soluções digitais", minScore: 0, limit: 20, days: 30, olderThanDays: 30,
+  senderName: "", serviceOffered: "plaquinhas NFC com cardápio e pedido online", minScore: 0, limit: 20, days: 30, olderThanDays: 30,
 };
 
 /** Modelos de comando: preenchem o formulário; quem executa são sempre os campos validados. */
 const PRESETS: { label: string; type: TaskType; patch: Partial<Form> }[] = [
-  { label: "50 barbearias em Osasco sem site", type: "SEARCH_LEADS", patch: { niches: ["barbearias"], city: "Osasco", state: "SP", quantity: 50, website: "without" } },
-  { label: "25 clínicas odontológicas com telefone", type: "SEARCH_LEADS", patch: { niches: ["odonto"], quantity: 25, requirePhone: true, website: "any" } },
+  { label: "50 restaurantes com ou sem site", type: "SEARCH_LEADS", patch: { niches: ["restaurantes"], quantity: 50, requirePhone: true, website: "any" } },
+  { label: "25 pizzarias e hamburguerias com telefone", type: "SEARCH_LEADS", patch: { niches: ["pizzarias", "hamburguerias"], quantity: 25, requirePhone: true, website: "any" } },
   { label: "Relatório dos últimos 30 dias", type: "GENERATE_REPORT", patch: { days: 30 } },
   { label: "Qualificar leads novos", type: "QUALIFY_LEADS", patch: { sourceKind: "stage", stageKey: "new" } },
 ];
@@ -81,7 +82,7 @@ function buildPayload(type: TaskType, f: Form): { parameters: Record<string, unk
       return {
         parameters: {
           niches: f.niches, customNiche: f.customNiche.trim() || undefined, city: f.city.trim(), state: f.state.trim(),
-          neighborhood: f.neighborhood.trim() || undefined, quantity: f.quantity, website: f.website, requirePhone: f.requirePhone,
+          neighborhood: f.neighborhood.trim() || undefined, quantity: f.quantity, website: f.website, requirePhone: f.requirePhone, requireWhatsapp: f.requireWhatsapp,
           minRating: num(f.minRating), minReviews: num(f.minReviews), onlyNotInCrm: f.onlyNotInCrm,
         },
       };
@@ -140,7 +141,7 @@ export function CommandCenter({
   const [agentId, setAgentId] = useState<string>("");
   // Padrão: missão da equipe inteira. Tarefa avulsa fica como opção avançada.
   const [mode, setMode] = useState<"team" | "single">("team");
-  const [team, setTeam] = useState({ minScore: 40, writeMessages: true, report: true });
+  const [team, setTeam] = useState({ minScore: 40, writeMessages: true, report: true, autoSend: false, legal: false });
   const [teamDone, setTeamDone] = useState<{ title: string } | null>(null);
   const [chosenType, setType] = useState<TaskType>("SEARCH_LEADS");
   const [form, setForm] = useState<Form>(initialForm);
@@ -203,6 +204,8 @@ export function CommandCenter({
   const send = () => {
     setError(null);
     if (mode === "team") {
+      const auto = team.writeMessages && team.autoSend;
+      if (auto && !team.legal) return setError("Confirme a declaração de contato comercial para ativar o envio automático.");
       const built = buildPayload("SEARCH_LEADS", form);
       if ("error" in built) return setError(built.error);
       return startTeam.mutate({
@@ -211,6 +214,8 @@ export function CommandCenter({
         // Sem site informado → mensagem que fala disso; caso contrário, apresentação padrão.
         messageKind: form.website === "without" ? "NO_WEBSITE" : "INITIAL",
         writeMessages: team.writeMessages,
+        autoSend: auto,
+        legalBasis: auto ? "LEGITIMATE_INTEREST" : undefined,
         report: team.report,
         description: notes.trim() || undefined,
         idempotencyKey,
@@ -234,11 +239,11 @@ export function CommandCenter({
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px]" />
+        <D.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px]" />
         <D.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border bg-surface shadow-2xl">
-          <div className="flex items-center gap-3 border-b bg-[#0F172A] px-5 py-4 text-white">
+          <div className="flex items-center gap-3 border-b bg-[#000000] px-5 py-4 text-white">
             <div className="flex size-9 items-center justify-center rounded-lg bg-white/10">
-              <Terminal className="size-4.5 text-indigo-300" />
+              <Terminal className="size-4.5 text-[#ff4d5a]" />
             </div>
             <div className="flex-1">
               <D.Title className="font-mono text-sm font-semibold tracking-[0.2em]">CENTRAL DE COMANDO</D.Title>
@@ -343,7 +348,7 @@ export function CommandCenter({
                     </div>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-3">
-                    <Field label="Cidade" htmlFor="city"><Input id="city" value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="Osasco" /></Field>
+                    <Field label="Cidade" htmlFor="city"><Input id="city" value={form.city} onChange={(e) => set("city", e.target.value)} placeholder="Ex.: Osasco" /></Field>
                     <Field label="Estado" htmlFor="state"><Input id="state" value={form.state} onChange={(e) => set("state", e.target.value)} /></Field>
                     <Field label="Bairro (opcional)" htmlFor="nb"><Input id="nb" value={form.neighborhood} onChange={(e) => set("neighborhood", e.target.value)} /></Field>
                   </div>
@@ -365,12 +370,13 @@ export function CommandCenter({
                     </Field>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-3">
-                    <Field label="Nicho personalizado" htmlFor="cn"><Input id="cn" value={form.customNiche} onChange={(e) => set("customNiche", e.target.value)} placeholder="ex.: estúdio de tatuagem" /></Field>
+                    <Field label="Nicho personalizado" htmlFor="cn"><Input id="cn" value={form.customNiche} onChange={(e) => set("customNiche", e.target.value)} placeholder="ex.: food truck" /></Field>
                     <Field label="Avaliação mínima" htmlFor="mr"><Input id="mr" type="number" step="0.1" min={0} max={5} value={form.minRating} onChange={(e) => set("minRating", e.target.value)} /></Field>
                     <Field label="Mín. de avaliações" htmlFor="mv"><Input id="mv" type="number" min={0} value={form.minReviews} onChange={(e) => set("minReviews", e.target.value)} /></Field>
                   </div>
                   <div className="flex flex-wrap gap-4">
                     <Toggle checked={form.requirePhone} onChange={(v) => set("requirePhone", v)} label="Só com telefone" />
+                    <Toggle checked={form.requireWhatsapp} onChange={(v) => set("requireWhatsapp", v)} label="Só com WhatsApp (verificado)" />
                     <Toggle checked={form.onlyNotInCrm} onChange={(v) => set("onlyNotInCrm", v)} label="Só empresas ainda não cadastradas" />
                   </div>
                   <p className="flex gap-2 rounded-lg bg-surface-muted p-3 text-xs text-muted">
@@ -461,16 +467,23 @@ export function CommandCenter({
                     <input id="tm-score" type="range" min={0} max={100} step={5} value={team.minScore} onChange={(e) => setTeam({ ...team, minScore: Number(e.target.value) })} className="w-full accent-[var(--primary)]" />
                   </Field>
                   <div className="flex flex-wrap gap-4">
-                    <Toggle checked={team.writeMessages} onChange={(v) => setTeam({ ...team, writeMessages: v })} label="Writer prepara as mensagens (rascunhos, nada é enviado)" />
+                    <Toggle checked={team.writeMessages} onChange={(v) => setTeam({ ...team, writeMessages: v })} label="Writer prepara as mensagens" />
+                    {team.writeMessages && <Toggle checked={team.autoSend} onChange={(v) => setTeam({ ...team, autoSend: v })} label="Enviar automaticamente pelo WhatsApp" />}
                     <Toggle checked={team.report} onChange={(v) => setTeam({ ...team, report: v })} label="Metrics gera o relatório no final" />
                   </div>
+                  {team.writeMessages && (team.autoSend ? (
+                    <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/5 p-3 text-xs">
+                      <p>As mensagens saem uma a uma, dentro do horário, intervalo e limite diário de Configurações → Prospecção. Acompanhe e pause na Central de Mensagens. O WhatsApp pode bloquear números que abordam muitos desconhecidos: prefira um número só para prospecção e comece com poucas por dia.</p>
+                      <Toggle checked={team.legal} onChange={(v) => setTeam({ ...team, legal: v })} label="Confirmo que é contato comercial com empresas (legítimo interesse) e que respeitarei quem pedir para sair" />
+                    </div>
+                  ) : <p className="text-xs text-muted">Sem envio automático, as mensagens ficam como rascunho para você revisar.</p>)}
                 </div>
               )}
 
-              {error && <p role="alert" className="rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger">{error}</p>}
             </div>
           )}
 
+          {error && !confirmed && !teamDone && <p role="alert" className="border-t border-danger/30 bg-danger/10 px-5 py-2.5 text-sm font-medium text-danger">{error}</p>}
           {!confirmed && !teamDone && (
             <div className="flex items-center justify-between gap-3 border-t bg-surface-muted/50 px-5 py-3">
               <span className="text-xs text-muted">{mode === "team" ? <>Responsável: <Badge tone="primary">Equipe completa</Badge></> : agent && <>Responsável: <Badge tone="primary">{agent.name}</Badge></>}</span>

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { DropdownMenu } from "radix-ui";
-import { Crosshair, LogOut, Menu, Moon, Search, Settings, Sun, X } from "lucide-react";
+import { LogOut, Menu, Moon, Search, Settings, Sun, X } from "lucide-react";
+import { Logo } from "@/components/Logo";
 import { useAuth } from "@/auth/AuthProvider";
 import { useTheme } from "@/lib/theme";
 import { cn, initials } from "@/lib/utils";
@@ -16,12 +17,10 @@ import { NAV, isAvailable } from "./nav";
 function Brand() {
   return (
     <div className="flex items-center gap-2.5 px-2">
-      <div className="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#6366F1] to-[#8B5CF6] shadow-lg shadow-indigo-500/30">
-        <Crosshair className="size-4 text-white" />
-      </div>
+      <Logo />
       <div className="leading-tight">
         <p className="text-sm font-semibold text-white">LeadHunter</p>
-        <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-indigo-300">Pro</p>
+        <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-[#ff4d5a]">Pro</p>
       </div>
     </div>
   );
@@ -48,11 +47,11 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
               {isActive && (
                 <motion.span
                   layoutId="nav-indicator"
-                  className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-indigo-400"
+                  className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-[#ff1f35]"
                   transition={{ type: "spring", stiffness: 500, damping: 40 }}
                 />
               )}
-              <item.icon className={cn("size-4", isActive ? "text-indigo-300" : "opacity-70 group-hover:opacity-100")} />
+              <item.icon className={cn("size-4", isActive ? "text-[#ff4d5a]" : "opacity-70 group-hover:opacity-100")} />
               <span className="flex-1">{item.label}</span>
               {!isAvailable(item) && (
                 <span className="rounded-full bg-white/5 px-1.5 py-px text-[10px] text-slate-500">E{item.stage}</span>
@@ -101,7 +100,7 @@ export function AppShell() {
   return (
     <div className="flex min-h-dvh">
       {/* Sidebar desktop */}
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col bg-sidebar px-3 py-5 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-white/10 bg-sidebar px-3 py-5 lg:flex">
         <Brand />
         <SidebarNav />
         <div className="mt-4 rounded-xl border border-white/5 bg-white/[0.03] p-3">
@@ -115,7 +114,7 @@ export function AppShell() {
         {mobileOpen && (
           <>
             <motion.div
-              className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"
+              className="fixed inset-0 z-40 bg-black/70 lg:hidden"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
@@ -169,7 +168,7 @@ export function AppShell() {
                   {me?.user.avatarUrl ? (
                     <img src={me.user.avatarUrl} alt="" className="size-8 rounded-full object-cover" />
                   ) : (
-                    <span className="flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-[#6366F1] to-[#8B5CF6] text-xs font-semibold text-white">
+                    <span className="flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-[#ff3344] to-[#c20018] text-xs font-semibold text-white">
                       {initials(me?.user.name ?? "")}
                     </span>
                   )}

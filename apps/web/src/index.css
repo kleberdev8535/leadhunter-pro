@@ -4,47 +4,61 @@
 
 /* Tokens do design system. Os componentes usam só estes nomes, nunca cores soltas. */
 :root {
-  --background: #f8fafc;
+  --background: #fafafa;
   --surface: #ffffff;
-  --surface-muted: #f1f5f9;
-  --border: #e2e8f0;
-  --foreground: #0f172a;
-  --muted: #64748b;
-  --primary: #6366f1;
-  --primary-hover: #4f46e5;
-  --primary-soft: #eef2ff;
-  --accent: #8b5cf6;
-  --success: #16a34a;
-  --warning: #d97706;
-  --danger: #dc2626;
-  --sidebar: #0f172a;
-  --sidebar-foreground: #cbd5e1;
-  --sidebar-active: #1e293b;
-  --chart-1: #6366f1;
+  --surface-muted: #f4f4f4;
+  --border: #e4e4e4;
+  --foreground: #0a0a0a;
+  --muted: #636363;
+  --primary: #d90a20;
+  --primary-strong: #e0091f;
+  --primary-hover: #b50519;
+  --primary-soft: #ffecee;
+  --accent: #ff1f35;
+  --success: #15803d;
+  --warning: #b45309;
+  --danger: #c2410c;
+  --sidebar: #000000;
+  --sidebar-foreground: #c4c4c4;
+  --sidebar-active: #1a1a1a;
+  --chart-1: #e0091f;
   --chart-2: #16a34a;
-  --chart-grid: #e2e8f0;
+  --chart-grid: #e4e4e4;
 }
 
 .dark {
-  --background: #0b1120;
-  --surface: #111827;
-  --surface-muted: #1f2937;
-  --border: #1f2a3c;
-  --foreground: #e2e8f0;
-  --muted: #94a3b8;
-  --primary: #818cf8;
-  --primary-hover: #a5b4fc;
-  --primary-soft: #1e1b4b;
-  --accent: #a78bfa;
+  --background: #000000;
+  --surface: #080808;
+  --surface-muted: #161616;
+  --border: #262626;
+  --foreground: #f5f5f5;
+  --muted: #a0a0a0;
+  --primary: #ff3344;
+  --primary-strong: #e0091f;
+  --primary-hover: #ff2438;
+  --primary-soft: #1a1a1a;
+  --accent: #ff1f35;
   --success: #22c55e;
   --warning: #f59e0b;
-  --danger: #f87171;
-  --sidebar: #070b14;
-  --sidebar-foreground: #94a3b8;
-  --sidebar-active: #172033;
-  --chart-1: #818cf8;
+  --danger: #ff7a45;
+  --sidebar: #000000;
+  --sidebar-foreground: #a8a8a8;
+  --sidebar-active: #171717;
+  --chart-1: #ff3344;
   --chart-2: #22c55e;
-  --chart-grid: #1f2a3c;
+  --chart-grid: #262626;
+}
+
+/* Cinzas sem tom de azul ou marrom: todo "slate" da interface vira cinza neutro. */
+@theme {
+  --color-slate-200: #e5e5e5;
+  --color-slate-300: #d0d0d0;
+  --color-slate-400: #a0a0a0;
+  --color-slate-500: #808080;
+  --color-slate-600: #5c5c5c;
+  --color-slate-800: #1f1f1f;
+  --color-slate-900: #0f0f0f;
+  --color-slate-950: #000000;
 }
 
 @theme inline {
@@ -56,6 +70,7 @@
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
   --color-primary-hover: var(--primary-hover);
   --color-primary-soft: var(--primary-soft);
   --color-accent: var(--accent);
@@ -80,6 +95,10 @@
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-feature-settings: "cv11", "ss01";
+  }
+  ::selection {
+    background: #ff1f35;
+    color: #fff;
   }
   :focus-visible {
     outline: 2px solid var(--primary);

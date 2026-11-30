@@ -10,6 +10,7 @@ import { HANDLERS } from "./agents/workers/index.js";
 import { purgeExpiredSearchResults } from "./modules/crm/crm.service.js";
 import { activeProvider, restoreConnections, stopAll as stopWhatsApp } from "./whatsapp/whatsapp.service.js";
 import { dispatchDue } from "./whatsapp/messages.service.js";
+import { runOutreach } from "./whatsapp/outreach.service.js";
 import { generateTaskNotifications } from "./modules/workspace/workspace.service.js";
 
 const server = createServer(createApp());
@@ -31,7 +32,7 @@ server.listen(env.PORT, () => {
   setInterval(() => {
     if (dispatching) return;
     dispatching = true;
-    void dispatchDue(activeProvider).catch((err) => logger.error({ err }, "falha no despacho")).finally(() => (dispatching = false));
+    void runOutreach().then(() => dispatchDue(activeProvider)).catch((err) => logger.error({ err }, "falha no despacho")).finally(() => (dispatching = false));
   }, 3000).unref();
   // Lembretes de tarefas (follow-ups) a cada minuto.
   setInterval(() => void generateTaskNotifications().catch((err) => logger.error({ err }, "falha nos lembretes")), 60_000).unref();

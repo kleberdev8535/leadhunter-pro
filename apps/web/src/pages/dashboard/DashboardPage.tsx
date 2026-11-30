@@ -126,7 +126,7 @@ export function DashboardPage() {
               onClick={() => setPeriod(p)}
               className={cn(
                 "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
-                period === p ? "bg-primary text-white shadow-sm dark:text-slate-950" : "text-muted hover:text-foreground",
+                period === p ? "bg-primary-strong text-white shadow-sm" : "text-muted hover:text-foreground",
               )}
             >
               {p} dias
@@ -149,11 +149,11 @@ export function DashboardPage() {
 
       {noLeads && (
         <Card className="overflow-hidden">
-          <div className="bg-gradient-to-r from-primary/10 via-accent/10 to-transparent">
+          <div className="border-t-2 border-t-primary">
             <EmptyState
               icon={Sparkles}
               title="Sua base ainda está vazia"
-              description="Os indicadores são calculados a partir dos seus leads reais. A busca no Google Maps chega na Etapa 2 e o CRM com cadastro manual na Etapa 3."
+              description="Os indicadores são calculados a partir dos seus leads reais. Comece por Encontrar Leads ou por uma missão no AI Office."
             />
           </div>
         </Card>

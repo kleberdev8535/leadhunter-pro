@@ -27,7 +27,7 @@ type UiToGame = {
 type Listener<A extends unknown[]> = (...args: A) => void;
 
 /**
- * Ponte entre React e Phaser. O React é dono dos dados (vindos da API e do Socket.IO);
+ * Ponte entre React e a cena 3D. O React é dono dos dados (vindos da API e do Socket.IO);
  * o jogo só desenha. O último `sync` fica guardado para a cena aplicar quando terminar de carregar.
  */
 export class OfficeBridge {

@@ -96,7 +96,7 @@ export function AgendaPage() {
         <div role="radiogroup" aria-label="Escopo" className="inline-flex self-start rounded-lg border bg-surface p-1">
           {[[false, "Toda a equipe"], [true, "Só minhas"]].map(([v, l]) => (
             <button key={String(v)} type="button" role="radio" aria-checked={mine === v} onClick={() => toggle(v as boolean)}
-              className={cn("rounded-md px-3 py-1.5 text-xs font-medium", mine === v ? "bg-primary text-white dark:text-slate-950" : "text-muted")}>{l as string}</button>
+              className={cn("rounded-md px-3 py-1.5 text-xs font-medium", mine === v ? "bg-primary-strong text-white" : "text-muted")}>{l as string}</button>
           ))}
         </div>
       </div>

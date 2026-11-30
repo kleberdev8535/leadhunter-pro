@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { ApiError } from "./lib/api";
+import { useTheme } from "./lib/theme";
 import { AuthProvider } from "./auth/AuthProvider";
 import { ErrorBoundary } from "./components/states";
 import { App } from "./App";
@@ -21,6 +22,8 @@ const queryClient = new QueryClient({
   },
 });
 
+const ThemedToaster = () => <Toaster theme={useTheme().theme} position="bottom-right" richColors closeButton />;
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary>
@@ -30,7 +33,7 @@ createRoot(document.getElementById("root")!).render(
             <App />
           </AuthProvider>
         </BrowserRouter>
-        <Toaster position="bottom-right" richColors closeButton />
+        <ThemedToaster />
       </QueryClientProvider>
     </ErrorBoundary>
   </StrictMode>,

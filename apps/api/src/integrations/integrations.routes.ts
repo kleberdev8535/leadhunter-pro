@@ -11,12 +11,21 @@ const keyBody = z.object({ apiKey: z.string().trim().min(20, "Chave muito curta"
 const prospectBody = z.object({
   dailySearchLimit: z.number().int().min(10).max(10_000),
   monthlyRequestBudget: z.number().int().min(10).max(100_000),
-  favoriteNiches: z.array(z.enum(NICHE_KEYS)).max(17),
+  favoriteNiches: z.array(z.enum(NICHE_KEYS)).max(40),
   dailyMessageLimit: z.number().int().min(1).max(500).optional(),
   messageIntervalSec: z.number().int().min(15).max(3600).optional(),
   maxUnansweredMessages: z.number().int().min(1).max(10).optional(),
+  sendHourStart: z.number().int().min(0).max(23).optional(),
+  sendHourEnd: z.number().int().min(1).max(24).optional(),
+  sendWeekends: z.boolean().optional(),
+  followUpDays: z.number().int().min(0).max(30).optional(),
+  outreachTemplate: z.string().trim().max(1200).nullable().optional().transform((v) => (v === "" ? null : v)),
   senderName: z.string().trim().max(80).nullable().optional(),
   serviceOffered: z.string().trim().max(300).nullable().optional(),
+}).refine((b) => b.sendHourStart === undefined || b.sendHourEnd === undefined || b.sendHourStart < b.sendHourEnd, { message: "O horário final deve ser depois do inicial", path: ["sendHourEnd"] });
+
+const outreachCfg = (s: { sendHourStart: number; sendHourEnd: number; sendWeekends: boolean; followUpDays: number; outreachTemplate: string | null }) => ({
+  sendHourStart: s.sendHourStart, sendHourEnd: s.sendHourEnd, sendWeekends: s.sendWeekends, followUpDays: s.followUpDays, outreachTemplate: s.outreachTemplate,
 });
 
 export const integrationsRouter = Router();
@@ -51,7 +60,7 @@ integrationsRouter.get("/prospecting", async (req, res) => {
   const organizationId = authOf(req).organizationId;
   const s = await prisma.organizationSettings.upsert({ where: { organizationId }, create: { organizationId }, update: {} });
   const profile = await prisma.aIConfiguration.findUnique({ where: { organizationId } });
-  res.json({ dailySearchLimit: s.dailySearchLimit, monthlyRequestBudget: s.monthlyRequestBudget, favoriteNiches: s.favoriteNiches, dailyMessageLimit: s.dailyMessageLimit, messageIntervalSec: s.messageIntervalSec, maxUnansweredMessages: s.maxUnansweredMessages, senderName: profile?.senderName ?? null, serviceOffered: profile?.serviceOffered ?? null });
+  res.json({ dailySearchLimit: s.dailySearchLimit, monthlyRequestBudget: s.monthlyRequestBudget, favoriteNiches: s.favoriteNiches, dailyMessageLimit: s.dailyMessageLimit, messageIntervalSec: s.messageIntervalSec, maxUnansweredMessages: s.maxUnansweredMessages, ...outreachCfg(s), senderName: profile?.senderName ?? null, serviceOffered: profile?.serviceOffered ?? null });
 });
 
 integrationsRouter.put("/prospecting", requireRole("OWNER", "ADMIN"), validate(prospectBody), async (req, res) => {
@@ -65,5 +74,5 @@ integrationsRouter.put("/prospecting", requireRole("OWNER", "ADMIN"), validate(p
     update: { ...(senderName !== undefined ? { senderName } : {}), ...(serviceOffered !== undefined ? { serviceOffered } : {}) },
   });
   await audit({ action: "settings.prospecting_updated", organizationId, userId, req });
-  res.json({ dailySearchLimit: s.dailySearchLimit, monthlyRequestBudget: s.monthlyRequestBudget, favoriteNiches: s.favoriteNiches, dailyMessageLimit: s.dailyMessageLimit, messageIntervalSec: s.messageIntervalSec, maxUnansweredMessages: s.maxUnansweredMessages, senderName: profile.senderName, serviceOffered: profile.serviceOffered });
+  res.json({ dailySearchLimit: s.dailySearchLimit, monthlyRequestBudget: s.monthlyRequestBudget, favoriteNiches: s.favoriteNiches, dailyMessageLimit: s.dailyMessageLimit, messageIntervalSec: s.messageIntervalSec, maxUnansweredMessages: s.maxUnansweredMessages, ...outreachCfg(s), senderName: profile.senderName, serviceOffered: profile.serviceOffered });
 });

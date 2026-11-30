@@ -28,6 +28,9 @@ export const listLeadsQuery = z.object({
   city: z.string().trim().max(120).optional(),
   ownerId: z.string().uuid().optional(),
   tagId: z.string().uuid().optional(),
+  whatsapp: z.enum(["yes", "no"]).optional(),
+  /** "no" = leads que podem receber mensagem e ainda não receberam nenhuma. */
+  contacted: z.enum(["no"]).optional(),
   sort: z.enum(["recent", "oldest", "score", "lastContact"]).default("recent"),
   limit: z.coerce.number().int().min(1).max(1000).default(500),
 });
