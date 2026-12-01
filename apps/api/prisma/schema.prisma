@@ -91,6 +91,8 @@ model OutreachItem {
   teamRunId      String?        @db.Uuid
   kind           String         @db.VarChar(20)
   body           String?        @db.VarChar(1500)
+  /// Lembrete próprio do pedido. Vazio ("") = não mandar lembrete; nulo = lembrete padrão.
+  followUpBody   String?        @db.VarChar(1500)
   status         OutreachStatus @default(PENDING)
   reason         String?        @db.VarChar(500)
   attempts       Int            @default(0)

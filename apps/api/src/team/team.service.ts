@@ -17,6 +17,10 @@ export interface TeamRunInput {
   autoSend?: boolean;
   legalBasis?: "LEGITIMATE_INTEREST";
   report: boolean;
+  /** Textos escritos no pedido (comando em texto livre). */
+  templates?: string[];
+  followUp?: string;
+  senderName?: string;
   description?: string;
   idempotencyKey: string;
 }
@@ -74,7 +78,7 @@ function paramsFor(runId: string, step: StepDef, input: TeamRunInput, searchTask
     case "IMPORT_TO_CRM":
       return { searchTaskId: searchTaskId!, onlyWithoutWebsite: false, minScore: input.minScore };
     case "GENERATE_MESSAGES":
-      return { kind: input.messageKind, searchTaskId: searchTaskId!, minScore: 0, limit: 250, autoSend: input.autoSend ?? false, legalBasis: input.legalBasis, teamRunId: runId };
+      return { kind: input.messageKind, searchTaskId: searchTaskId!, minScore: 0, limit: 250, autoSend: input.autoSend ?? false, legalBasis: input.legalBasis, teamRunId: runId, templates: input.templates, followUp: input.followUp, senderName: input.senderName };
     case "GENERATE_REPORT":
       return { days: 30 };
     default:
@@ -102,7 +106,7 @@ export async function createTeamRun(organizationId: string, userId: string, inpu
   if (existing) return { run: serializeRun(existing), created: false };
   if (input.writeMessages) {
     const profile = await commercialProfile(organizationId);
-    if (!profile.senderName || !profile.serviceOffered) {
+    if (!(input.senderName || profile.senderName) || (!profile.serviceOffered && !input.templates)) {
       throw badRequest("Para o Writer preparar as mensagens, defina seu nome e o serviço oferecido em Configurações → Prospecção.");
     }
   }

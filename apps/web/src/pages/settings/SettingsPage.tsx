@@ -14,16 +14,18 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { ErrorState } from "@/components/states";
 import { passwordRule } from "../auth/schemas";
 import { GoogleMapsSection, ProspectingSection } from "./IntegrationSections";
+import { AiSection } from "./AiSection";
 import { TeamSection } from "./TeamSection";
 
 import { AuditSection, CrmSettingsSection, WhatsAppSettingsSection } from "./WorkspaceSections";
 
-const READY_TABS = new Set(["perfil", "equipe", "seguranca", "google", "prospeccao", "crm", "whatsapp"]);
+const READY_TABS = new Set(["perfil", "equipe", "seguranca", "ia", "google", "prospeccao", "crm", "whatsapp"]);
 
 const TABS = [
   { id: "perfil", label: "Perfil", stage: 1 },
   { id: "equipe", label: "Equipe", stage: 1 },
   { id: "seguranca", label: "Segurança", stage: 1 },
+  { id: "ia", label: "Inteligência (IA)", stage: 1 },
   { id: "google", label: "Google Maps", stage: 2 },
   { id: "prospeccao", label: "Prospecção", stage: 2 },
   { id: "crm", label: "CRM", stage: 3 },
@@ -336,6 +338,7 @@ export function SettingsPage() {
           {tab === "perfil" && <PasswordSection />}
           {tab === "equipe" && me?.role !== "MEMBER" && <TeamSection />}
           {tab === "seguranca" && <SecuritySection />}
+          {tab === "ia" && <AiSection />}
           {tab === "google" && <GoogleMapsSection />}
           {tab === "prospeccao" && <ProspectingSection />}
           {tab === "crm" && <CrmSettingsSection />}

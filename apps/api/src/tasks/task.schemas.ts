@@ -8,7 +8,7 @@ import { NICHE_KEYS } from "../agents/niches.js";
 const text = (max: number) => z.string().trim().min(1).max(max);
 
 export const searchLeadsParams = z.object({
-  niches: z.array(z.enum(NICHE_KEYS)).min(1, "Escolha ao menos um nicho").max(5),
+  niches: z.array(z.enum(NICHE_KEYS)).max(5),
   customNiche: z.string().trim().max(60).optional(),
   city: text(120),
   state: text(60),
@@ -22,7 +22,14 @@ export const searchLeadsParams = z.object({
   minRating: z.number().min(0).max(5).optional(),
   minReviews: z.number().int().min(0).max(100000).optional(),
   onlyNotInCrm: z.boolean().default(false),
-});
+}).refine((p) => p.niches.length > 0 || !!p.customNiche, { message: "Escolha ao menos um nicho", path: ["niches"] });
+
+/** Textos próprios de um pedido: até 5 versões da mensagem e um lembrete. */
+export const customMessage = {
+  templates: z.array(z.string().trim().min(10, "Mensagem muito curta").max(1200)).min(1).max(5).optional(),
+  followUp: z.string().trim().max(1200).optional(),
+  senderName: z.string().trim().max(80).optional(),
+};
 
 export const qualifyLeadsParams = z.object({
   source: z.discriminatedUnion("kind", [
@@ -47,9 +54,11 @@ export const generateMessagesParams = z
   .object({
     kind: z.enum(MESSAGE_KINDS),
     // Sem nome/serviço, o Writer usa o perfil comercial da organização (Configurações → Prospecção).
-    senderName: z.string().trim().max(80).optional(),
+    ...customMessage,
     serviceOffered: z.string().trim().max(200).optional(),
     stageKey: z.enum(["new", "qualified", "first_contact", "awaiting_reply", "negotiation", "meeting", "proposal"]).optional(),
+    /** Leads ainda não chamados, de qualquer origem. */
+    freshOnly: z.boolean().optional(),
     /** Restringe aos leads registrados a partir desta busca (usado na missão da equipe). */
     searchTaskId: z.string().uuid().optional(),
     minScore: z.number().int().min(0).max(100).default(0),
@@ -60,7 +69,7 @@ export const generateMessagesParams = z
     legalBasis: z.literal("LEGITIMATE_INTEREST").optional(),
     teamRunId: z.string().uuid().optional(),
   })
-  .refine((p) => p.stageKey || p.searchTaskId, { message: "Informe a etapa ou a busca de origem", path: ["stageKey"] })
+  .refine((p) => p.stageKey || p.searchTaskId || p.freshOnly, { message: "Informe a etapa ou a busca de origem", path: ["stageKey"] })
   .refine((p) => !p.autoSend || p.legalBasis, { message: "Confirme a base legal para o envio automático", path: ["legalBasis"] });
 
 export const generateReportParams = z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]) });

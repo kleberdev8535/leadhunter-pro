@@ -24,7 +24,7 @@ const alreadyContacted = async (organizationId: string, phoneE164: string) =>
   (await prisma.whatsAppMessage.count({ where: { organizationId, direction: "OUTBOUND", status: { not: "FAILED" }, conversation: { contactPhone: phoneE164 } } })) > 0;
 
 /** Coloca a mensagem inicial de um lead na lista. Devolve false se o lead não deve receber. */
-export async function scheduleInitial(organizationId: string, input: { leadId: string; body: string; createdById: string | null; teamRunId?: string | null }) {
+export async function scheduleInitial(organizationId: string, input: { leadId: string; body: string; followUpBody?: string | null; createdById: string | null; teamRunId?: string | null }) {
   const lead = await prisma.lead.findFirst({ where: { id: input.leadId, organizationId, deletedAt: null }, include: { stage: { select: { key: true } } } });
   if (!lead?.phoneE164 || lead.hasWhatsapp === false || !FRESH_STAGES.includes(lead.stage.key)) return false;
   if (await alreadyContacted(organizationId, lead.phoneE164)) return false;
@@ -35,11 +35,11 @@ export async function scheduleInitial(organizationId: string, input: { leadId: s
   if (existing) {
     // Só uma missão cancelada antes pode ser reagendada.
     if (existing.status !== "CANCELLED") return false;
-    await prisma.outreachItem.update({ where: { id: existing.id }, data: { status: "PENDING", reason: null, body: input.body, teamRunId: input.teamRunId ?? null, createdById: input.createdById, notBefore: new Date() } });
+    await prisma.outreachItem.update({ where: { id: existing.id }, data: { status: "PENDING", reason: null, body: input.body, followUpBody: input.followUpBody ?? null, teamRunId: input.teamRunId ?? null, createdById: input.createdById, notBefore: new Date() } });
     return true;
   }
   await prisma.outreachItem.create({
-    data: { organizationId, leadId: lead.id, kind: "INITIAL", body: input.body, createdById: input.createdById, teamRunId: input.teamRunId ?? null },
+    data: { organizationId, leadId: lead.id, kind: "INITIAL", body: input.body, followUpBody: input.followUpBody ?? null, createdById: input.createdById, teamRunId: input.teamRunId ?? null },
   });
   return true;
 }
@@ -51,9 +51,9 @@ async function reconcile(organizationId: string, followUpDays: number) {
     const m = item.messageId ? await prisma.whatsAppMessage.findUnique({ where: { id: item.messageId } }) : null;
     if (m && ["SENT", "DELIVERED", "READ"].includes(m.status)) {
       await prisma.outreachItem.update({ where: { id: item.id }, data: { status: "SENT" } });
-      if (item.kind === "INITIAL" && followUpDays > 0) {
+      if (item.kind === "INITIAL" && followUpDays > 0 && item.followUpBody !== "") {
         await prisma.outreachItem.createMany({
-          data: [{ organizationId, leadId: item.leadId, kind: "FOLLOW_UP", createdById: item.createdById, teamRunId: item.teamRunId, notBefore: new Date(Date.now() + followUpDays * 86_400_000) }],
+          data: [{ organizationId, leadId: item.leadId, kind: "FOLLOW_UP", body: item.followUpBody, createdById: item.createdById, teamRunId: item.teamRunId, notBefore: new Date(Date.now() + followUpDays * 86_400_000) }],
           skipDuplicates: true,
         });
       }

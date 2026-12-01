@@ -11,6 +11,7 @@ import { ErrorState } from "@/components/states";
 import { OfficeBridge, type OfficeAgent } from "./bridge";
 import { useOfficeRealtime } from "./useOfficeRealtime";
 import { STATUS_LABEL } from "./agents/behavior";
+import { CommandBox } from "./components/CommandBox";
 import { CommandCenter } from "./components/CommandCenter";
 import { OutreachCard } from "@/pages/messages/OutreachCard";
 import { ActiveMission, MissionsView } from "./components/MissionPanel";
@@ -143,13 +144,14 @@ export function OfficePage() {
           </div>
         </div>
         <div className="flex gap-2 sm:ml-auto">
-          <Button onClick={() => setCommand({ open: true })} className="flex-1 sm:flex-none"><Terminal /> Nova missão</Button>
+          <Button onClick={() => setCommand({ open: true })} className="flex-1 sm:flex-none"><Terminal /> Missão por opções</Button>
           <Button asChild variant="ghost" size="icon" className="text-slate-300 hover:bg-white/10 hover:text-white" aria-label="Configurações">
             <Link to="/configuracoes"><Settings /></Link>
           </Button>
         </div>
       </div>
 
+      <CommandBox />
       <ActiveMission onNew={() => setCommand({ open: true })} />
       <OutreachCard />
 

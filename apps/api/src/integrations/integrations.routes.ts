@@ -5,6 +5,7 @@ import { prisma } from "../lib/prisma.js";
 import { authOf, requireAuth, requireRole } from "../middleware/auth.js";
 import { validate } from "../middleware/validate.js";
 import { NICHE_KEYS } from "../agents/niches.js";
+import * as ai from "../team/command.service.js";
 import * as places from "./google-places/places.service.js";
 
 const keyBody = z.object({ apiKey: z.string().trim().min(20, "Chave muito curta").max(200).regex(/^[A-Za-z0-9_-]+$/, "Formato de chave inválido") });
@@ -53,6 +54,24 @@ integrationsRouter.delete("/google-places", requireRole("OWNER", "ADMIN"), async
   const { organizationId, userId } = authOf(req);
   await places.removePlacesKey(organizationId);
   await audit({ action: "integration.google_places_removed", organizationId, userId, req });
+  res.status(204).end();
+});
+
+integrationsRouter.get("/ai", async (req, res) => {
+  res.json(await ai.aiStatus(authOf(req).organizationId));
+});
+
+integrationsRouter.put("/ai", requireRole("OWNER", "ADMIN"), validate(keyBody), async (req, res) => {
+  const { organizationId, userId } = authOf(req);
+  const status = await ai.saveAiKey(organizationId, req.body.apiKey);
+  await audit({ action: "integration.ai_saved", organizationId, userId, req });
+  res.json(status);
+});
+
+integrationsRouter.delete("/ai", requireRole("OWNER", "ADMIN"), async (req, res) => {
+  const { organizationId, userId } = authOf(req);
+  await ai.removeAiKey(organizationId);
+  await audit({ action: "integration.ai_removed", organizationId, userId, req });
   res.status(204).end();
 });
 

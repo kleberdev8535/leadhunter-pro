@@ -108,7 +108,7 @@ export async function writeMessages(ctx: TaskContext): Promise<Prisma.InputJsonV
   const profile = await commercialProfile(org);
   const remetente = p.senderName || profile.senderName;
   const servico = p.serviceOffered || profile.serviceOffered;
-  if (!remetente || !servico) throw new PermanentError("Defina seu nome e o serviço oferecido em Configurações → Prospecção para o Writer assinar as mensagens.");
+  if (!remetente || (!servico && !p.templates)) throw new PermanentError("Defina seu nome e o serviço oferecido em Configurações → Prospecção para o Writer assinar as mensagens.");
 
   let searchJobId: string | undefined;
   if (p.searchTaskId) {
@@ -120,6 +120,15 @@ export async function writeMessages(ctx: TaskContext): Promise<Prisma.InputJsonV
       organizationId: org,
       deletedAt: null,
       score: { gte: p.minScore },
+      ...(p.freshOnly
+        ? {
+            phoneE164: { not: null },
+            lastContactAt: null,
+            OR: [{ hasWhatsapp: null }, { hasWhatsapp: true }],
+            stage: { key: { in: ["new", "qualified"] } },
+            outreach: { none: { kind: "INITIAL", status: { not: "CANCELLED" as const } } },
+          }
+        : {}),
       ...(p.stageKey ? { stage: { key: p.stageKey } } : {}),
       ...(searchJobId ? { searchResults: { some: { searchJobId } } } : {}),
     },
@@ -141,16 +150,19 @@ export async function writeMessages(ctx: TaskContext): Promise<Prisma.InputJsonV
       suppressed++;
       continue;
     }
-    const body = renderTemplate(p.kind, {
+    const vars = {
       empresa: lead.companyName,
       cidade: lead.city,
       remetente,
-      servico,
+      servico: servico ?? "",
       temSite: !!lead.website,
       nicho: lead.niche ?? lead.category,
       contato: lead.contactName,
       doGoogle: !!lead.placeId,
-    }, profile.template);
+    };
+    // Pedido com texto próprio: as versões se alternam entre as empresas.
+    const body = p.templates ? renderCustom(p.templates[drafts.length % p.templates.length]!, vars) : renderTemplate(p.kind, vars, profile.template);
+    const followUpBody = p.templates ? (p.followUp ? renderCustom(p.followUp, vars) : "") : null;
     await prisma.leadActivity.create({
       data: {
         organizationId: org,
@@ -160,7 +172,7 @@ export async function writeMessages(ctx: TaskContext): Promise<Prisma.InputJsonV
         metadata: { kind: p.kind, body, taskId: ctx.task.id },
       },
     });
-    if (p.autoSend && (await scheduleInitial(org, { leadId: lead.id, body, createdById: ctx.task.createdById, teamRunId: p.teamRunId }))) scheduled++;
+    if (p.autoSend && (await scheduleInitial(org, { leadId: lead.id, body, followUpBody, createdById: ctx.task.createdById, teamRunId: p.teamRunId }))) scheduled++;
     drafts.push({ leadId: lead.id, companyName: lead.companyName, body });
     await ctx.progress(((i + 1) / leads.length) * 100);
   }

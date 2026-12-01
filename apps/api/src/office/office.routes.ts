@@ -9,7 +9,8 @@ import { MAX_RESULTS_PER_QUERY } from "../integrations/google-places/places.clie
 import { createTaskSchema, listTasksQuery } from "../tasks/task.schemas.js";
 import * as tasks from "../tasks/services/task.service.js";
 import * as team from "../team/team.service.js";
-import { searchLeadsParams } from "../tasks/task.schemas.js";
+import { customMessage, searchLeadsParams } from "../tasks/task.schemas.js";
+import { planCommand } from "../team/command.service.js";
 
 const idParams = z.object({ id: z.string().uuid() });
 const retryBody = z.object({ idempotencyKey: z.string().trim().min(8).max(100) });
@@ -90,9 +91,20 @@ const teamRunSchema = z.object({
   autoSend: z.boolean().default(false),
   legalBasis: z.literal("LEGITIMATE_INTEREST").optional(),
   report: z.boolean().default(true),
+  ...customMessage,
   description: z.string().trim().max(1000).optional(),
   idempotencyKey: z.string().trim().min(8).max(100),
 }).refine((r) => !r.autoSend || (r.writeMessages && r.legalBasis), { message: "Confirme a base legal para o envio automático", path: ["legalBasis"] });
+
+const planBody = z.object({ prompt: z.string().trim().min(5, "Escreva o que os agentes devem fazer").max(4000) });
+
+// Só interpreta: nada é executado nem enviado até a pessoa confirmar o plano.
+officeRouter.post("/command/plan", validate(planBody), async (req, res) => {
+  const { organizationId, userId } = authOf(req);
+  const plan = await planCommand(organizationId, req.body.prompt);
+  await audit({ action: "command.planned", organizationId, userId, metadata: { action: plan.action, usedAi: plan.usedAi }, req });
+  res.json(plan);
+});
 
 officeRouter.get("/team-runs", async (req, res) => {
   res.json(await team.listTeamRuns(authOf(req).organizationId));
