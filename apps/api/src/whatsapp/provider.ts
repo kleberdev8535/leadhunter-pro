@@ -21,12 +21,26 @@ export interface ProviderEvents {
   onMessage(msg: InboundMessage): void;
   onDelivery(update: { externalId: string; status: "DELIVERED" | "READ" | "FAILED" }): void;
   onLog(level: "info" | "warn" | "error", message: string): void;
+  /** Mensagem escrita no próprio celular conectado (atendimento humano fora da plataforma). */
+  onOwnMessage?(msg: InboundMessage): void;
 }
+
+/** Mídia a enviar. Localização não tem arquivo: usa `location`. */
+export type OutboundMedia =
+  | { kind: "IMAGE" | "VIDEO"; data: Buffer; mimeType: string; caption?: string }
+  | { kind: "AUDIO"; data: Buffer; mimeType: string; asVoice?: boolean }
+  | { kind: "DOCUMENT"; data: Buffer; mimeType: string; fileName: string; caption?: string }
+  | { kind: "LOCATION"; latitude: number; longitude: number; name?: string; address?: string };
 
 export interface WhatsAppProvider {
   start(): Promise<void>;
   /** Envia texto e devolve o id da mensagem no provedor. */
   sendText(toE164: string, body: string): Promise<string>;
+  /**
+   * Envia mídia/localização. Opcional: provedores que não suportam não implementam, e o envio falha
+   * com uma mensagem clara em vez de simular sucesso.
+   */
+  sendMedia?(toE164: string, media: OutboundMedia): Promise<string>;
   /** Quais destes telefones têm conta no WhatsApp (não envia nada). */
   checkNumbers(phonesE164: string[]): Promise<Set<string>>;
   /** Encerra a sessão no WhatsApp (o aparelho deixa de aparecer em "aparelhos conectados"). */

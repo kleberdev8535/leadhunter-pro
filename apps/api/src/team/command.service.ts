@@ -80,7 +80,15 @@ export async function aiStatus(organizationId: string) {
 const setStatus = (organizationId: string, status: "VALID" | "INVALID", lastError: string | null) =>
   prisma.integration.updateMany({ where: { organizationId, provider: PROVIDER }, data: { status, lastError, lastCheckedAt: new Date() } });
 
-const explain = (err: unknown) =>
+/** Chave de IA da organização (descriptografada) ou null. Compartilhada com os agentes das automações. */
+export async function aiKeyFor(organizationId: string): Promise<string | null> {
+  const i = await prisma.integration.findUnique({ where: { organizationId_provider: { organizationId, provider: PROVIDER } } });
+  return i?.encryptedCredentials ? decryptSecret(i.encryptedCredentials) : null;
+}
+
+export const markAiInvalid = (organizationId: string, problem: string) => setStatus(organizationId, "INVALID", problem);
+
+export const explain = (err: unknown) =>
   err instanceof Anthropic.AuthenticationError ? "A chave de IA foi recusada."
   : err instanceof Anthropic.PermissionDeniedError ? "A chave de IA não tem permissão para este modelo."
   : err instanceof Anthropic.RateLimitError ? "A IA atingiu o limite de uso. Tente de novo em instantes."

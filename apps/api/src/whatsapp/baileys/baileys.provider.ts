@@ -1,12 +1,34 @@
 import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, type WASocket } from "baileys";
 import pino from "pino";
-import { phoneVariants, e164ToJid, jidToE164, type ProviderEvents, type WhatsAppProvider } from "../provider.js";
+import { phoneVariants, e164ToJid, jidToE164, type OutboundMedia, type ProviderEvents, type WhatsAppProvider } from "../provider.js";
 import { usePostgresAuthState } from "./auth-state.js";
 
 const silent = pino({ level: "silent" });
 
-function textOf(m: { conversation?: string | null; extendedTextMessage?: { text?: string | null } | null; imageMessage?: { caption?: string | null } | null } | null | undefined) {
-  return m?.conversation ?? m?.extendedTextMessage?.text ?? m?.imageMessage?.caption ?? null;
+type WaContent = {
+  conversation?: string | null;
+  extendedTextMessage?: { text?: string | null } | null;
+  imageMessage?: { caption?: string | null } | null;
+  videoMessage?: { caption?: string | null } | null;
+  documentMessage?: { caption?: string | null; fileName?: string | null } | null;
+  audioMessage?: { ptt?: boolean | null } | null;
+  stickerMessage?: unknown;
+  locationMessage?: unknown;
+} | null | undefined;
+
+function textOf(m: WaContent) {
+  return m?.conversation ?? m?.extendedTextMessage?.text ?? m?.imageMessage?.caption ?? m?.videoMessage?.caption ?? m?.documentMessage?.caption ?? null;
+}
+
+/** Mídia sem texto: registra um rótulo para a conversa e os agentes saberem que o cliente respondeu. */
+function mediaLabel(m: WaContent) {
+  if (m?.audioMessage) return m.audioMessage.ptt ? "[Mensagem de voz]" : "[Áudio]";
+  if (m?.imageMessage) return "[Imagem]";
+  if (m?.videoMessage) return "[Vídeo]";
+  if (m?.documentMessage) return `[Documento${m.documentMessage.fileName ? `: ${m.documentMessage.fileName}` : ""}]`;
+  if (m?.stickerMessage) return "[Figurinha]";
+  if (m?.locationMessage) return "[Localização]";
+  return null;
 }
 
 /**
@@ -57,18 +79,21 @@ export class BaileysProvider implements WhatsAppProvider {
       if (type !== "notify") return;
       for (const m of messages) {
         const jid = m.key.remoteJid ?? "";
-        // Ignora grupos, status e mensagens enviadas por mim (já registradas no envio).
-        if (m.key.fromMe || jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) continue;
-        const body = textOf(m.message as never);
+        // Ignora grupos, status e canais.
+        if (jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) continue;
+        const body = textOf(m.message as never) ?? mediaLabel(m.message as never);
         if (!body || !m.key.id) continue;
-        this.events.onMessage({
+        const msg = {
           externalId: m.key.id,
           fromE164: jidToE164(jid) ?? jidToE164(m.key.remoteJidAlt),
           chatId: jid,
           body,
           timestamp: new Date(Number(m.messageTimestamp ?? Date.now() / 1000) * 1000),
           pushName: m.pushName ?? undefined,
-        });
+        };
+        // Enviada por mim: pode ser a própria plataforma (já registrada) ou alguém digitando no celular.
+        if (m.key.fromMe) this.events.onOwnMessage?.(msg);
+        else this.events.onMessage(msg);
       }
     });
 
@@ -88,6 +113,33 @@ export class BaileysProvider implements WhatsAppProvider {
     const [exists] = (await this.sock.onWhatsApp(jid)) ?? [];
     if (!exists?.exists) throw new Error("Este número não tem WhatsApp");
     const sent = await this.sock.sendMessage(exists.jid, { text: body });
+    if (!sent?.key.id) throw new Error("O WhatsApp não confirmou o envio");
+    return sent.key.id;
+  }
+
+  async sendMedia(toE164: string, media: OutboundMedia) {
+    if (!this.sock) throw new Error("WhatsApp não conectado");
+    const [exists] = (await this.sock.onWhatsApp(e164ToJid(toE164))) ?? [];
+    if (!exists?.exists) throw new Error("Este número não tem WhatsApp");
+    let content: Parameters<WASocket["sendMessage"]>[1];
+    switch (media.kind) {
+      case "IMAGE":
+        content = { image: media.data, mimetype: media.mimeType, caption: media.caption || undefined };
+        break;
+      case "VIDEO":
+        content = { video: media.data, mimetype: media.mimeType, caption: media.caption || undefined };
+        break;
+      case "AUDIO":
+        content = { audio: media.data, mimetype: media.asVoice ? "audio/ogg; codecs=opus" : media.mimeType, ptt: !!media.asVoice };
+        break;
+      case "DOCUMENT":
+        content = { document: media.data, mimetype: media.mimeType, fileName: media.fileName, caption: media.caption || undefined };
+        break;
+      case "LOCATION":
+        content = { location: { degreesLatitude: media.latitude, degreesLongitude: media.longitude, name: media.name, address: media.address } };
+        break;
+    }
+    const sent = await this.sock.sendMessage(exists.jid, content);
     if (!sent?.key.id) throw new Error("O WhatsApp não confirmou o envio");
     return sent.key.id;
   }

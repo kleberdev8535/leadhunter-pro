@@ -1,5 +1,9 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach, vi } from "vitest";
+import * as jestDomMatchers from "@testing-library/jest-dom/matchers";
+import { afterEach, expect, vi } from "vitest";
+
+// Registro explícito dos matchers do jest-dom (toBeInTheDocument etc.) no expect desta instância do Vitest.
+expect.extend(jestDomMatchers);
 import { cleanup } from "@testing-library/react";
 
 afterEach(() => {

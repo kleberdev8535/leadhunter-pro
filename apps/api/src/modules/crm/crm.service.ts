@@ -1,6 +1,7 @@
 import type { ActivityType, Prisma, SearchResult } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { badRequest, conflict, notFound } from "../../lib/errors.js";
+import { domainEvents } from "../../lib/domain-events.js";
 import type { LeadInput } from "./crm.schemas.js";
 
 /** Score a partir do qual o lead entra direto na etapa "Lead qualificado". */
@@ -180,6 +181,9 @@ export async function createLead(organizationId: string, actorId: string, input:
     },
     select: leadCardSelect,
   });
+  domainEvents.emit("lead.created", { organizationId, leadId: lead.id, source: "MANUAL" });
+  if (lead.owner) domainEvents.emit("lead.owner_assigned", { organizationId, leadId: lead.id, ownerId: lead.owner.id });
+  for (const t of lead.tags) domainEvents.emit("lead.tag_added", { organizationId, leadId: lead.id, tagId: t.tag.id });
   return toCard(lead);
 }
 
@@ -201,7 +205,7 @@ export async function getLead(organizationId: string, id: string) {
 }
 
 export async function updateLead(organizationId: string, actorId: string, id: string, input: Partial<LeadInput>) {
-  const lead = await prisma.lead.findFirst({ where: { id, organizationId, deletedAt: null } });
+  const lead = await prisma.lead.findFirst({ where: { id, organizationId, deletedAt: null }, include: { tags: { select: { tagId: true } } } });
   if (!lead) throw notFound("Lead não encontrado");
   await assertMember(organizationId, input.ownerId);
   await assertTags(organizationId, input.tagIds);
@@ -226,6 +230,9 @@ export async function updateLead(organizationId: string, actorId: string, id: st
     }
     await tx.leadActivity.create({ data: { organizationId, leadId: id, actorId, type: "LEAD_UPDATED", description: "Dados do lead editados" } });
   });
+  if (input.ownerId !== undefined && input.ownerId !== lead.ownerId) domainEvents.emit("lead.owner_assigned", { organizationId, leadId: id, ownerId: input.ownerId ?? null });
+  const before = new Set(lead.tags.map((t) => t.tagId));
+  for (const tagId of tagIds ?? []) if (!before.has(tagId)) domainEvents.emit("lead.tag_added", { organizationId, leadId: id, tagId });
   return getLead(organizationId, id);
 }
 
@@ -233,13 +240,13 @@ export async function updateLead(organizationId: string, actorId: string, id: st
  * Move o card no Kanban. A posição é um float entre os vizinhos (sem renumerar a coluna inteira
  * a cada arraste); quando não sobra espaço entre dois vizinhos, a coluna é renumerada.
  */
-export async function moveLead(organizationId: string, actorId: string, id: string, stageId: string, index: number) {
+export async function moveLead(organizationId: string, actorId: string | null, id: string, stageId: string, index: number, opts: { byAutomationRunId?: string } = {}) {
   const lead = await prisma.lead.findFirst({ where: { id, organizationId, deletedAt: null }, include: { stage: true } });
   if (!lead) throw notFound("Lead não encontrado");
   const stage = await prisma.pipelineStage.findFirst({ where: { id: stageId, organizationId, pipelineId: lead.pipelineId } });
   if (!stage) throw badRequest("Etapa inválida");
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const siblings = await tx.lead.findMany({
       where: { organizationId, stageId, deletedAt: null, id: { not: id } },
       orderBy: [{ position: "asc" }, { createdAt: "desc" }],
@@ -284,6 +291,8 @@ export async function moveLead(organizationId: string, actorId: string, id: stri
     }
     return { id, stageId, position, changed };
   });
+  if (result.changed) domainEvents.emit("lead.stage_changed", { organizationId, leadId: id, fromStageId: lead.stageId, toStageId: stageId, byAutomationRunId: opts.byAutomationRunId ?? null });
+  return result;
 }
 
 export async function deleteLead(organizationId: string, id: string) {
@@ -470,6 +479,7 @@ export async function createLeadsFromResults(organizationId: string, results: Se
         await prisma.searchResult.update({ where: { id: r.id }, data: { leadId: lead.id } });
         createdIds.push(lead.id);
         created++;
+        domainEvents.emit("lead.created", { organizationId, leadId: lead.id, source: "GOOGLE_MAPS" });
       } catch (err) {
         if ((err as { code?: string }).code === "P2002") duplicates++;
         else throw err;

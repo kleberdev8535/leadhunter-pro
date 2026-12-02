@@ -33,7 +33,7 @@ export function AiSection() {
       <CardContent className="space-y-4 text-sm">
         {s?.configured && <p>Chave salva <span className="font-mono">{s.credentialHint}</span></p>}
         {s?.lastError && <p className="text-danger">{s.lastError}</p>}
-        <p className="text-xs text-muted">São enviados à Anthropic: o texto do pedido, o serviço oferecido e sua mensagem padrão. Leads, telefones e conversas não são enviados.</p>
+        <p className="text-xs text-muted">Nos pedidos aos agentes do escritório, são enviados à Anthropic só o texto do pedido, o serviço oferecido e sua mensagem padrão. Nas automações com módulos de IA (agentes conversacionais e classificação de intenção), são enviados também o histórico recente da conversa com o lead, os dados dele no CRM e a base de conhecimento do agente. Sem esses módulos ativos, nenhuma conversa é enviada.</p>
         {me?.role !== "MEMBER" && (
           <form className="grid max-w-xl gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
             <Field label={s?.configured ? "Trocar a chave" : "Chave da API"} htmlFor="ai-key" hint={<a className="text-xs text-primary underline" href="https://platform.claude.com/settings/keys" target="_blank" rel="noreferrer">Criar chave</a>}>

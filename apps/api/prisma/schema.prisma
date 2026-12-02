@@ -59,6 +59,11 @@ model Organization {
   teamRuns        TeamRun[]
   outreach        OutreachItem[]
   waChecks        WhatsAppCheck[]
+  automations     Automation[]
+  automationRuns  AutomationRun[]
+  mediaAssets     MediaAsset[]
+  mediaFolders    MediaFolder[]
+  convAgents      ConversationAgent[]
 }
 
 /// Resultado da verificação "este telefone tem WhatsApp?" (cache de 30 dias).
@@ -333,6 +338,7 @@ model Lead {
   tasks         Task[]
   conversations WhatsAppConversation[]
   searchResults SearchResult[]
+  automationRuns AutomationRun[]
 
   @@unique([organizationId, placeId])
   @@index([organizationId, stageId, position])
@@ -666,6 +672,12 @@ model WhatsAppMessage {
   sentAt         DateTime?
   // Fila de envio: a mensagem só sai depois deste horário (respeita intervalo e limite diário).
   sendAfter      DateTime?
+  /// Mídia anexada (imagem, áudio, vídeo, documento) ou localização em mediaMeta.
+  mediaAssetId   String?          @db.Uuid
+  mediaKind      String?          @db.VarChar(20)
+  mediaMeta      Json?
+  /// Execução de automação que gerou a mensagem (null = enviada por pessoa ou pelo envio automático).
+  automationRunId String?         @db.Uuid
   createdAt      DateTime         @default(now())
 
   organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -951,4 +963,223 @@ model TeamRun {
 
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, createdAt])
+}
+
+// ───────────────────────────── Automações e funis ─────────────────────────────
+
+enum AutomationStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+}
+
+enum AutomationRunStatus {
+  RUNNING
+  WAITING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AutomationStepStatus {
+  RUNNING
+  WAITING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
+enum AutomationJobStatus {
+  PENDING
+  RUNNING
+  DONE
+  CANCELLED
+}
+
+/// Funil/automação. draftGraph é a cópia em edição; execuções usam sempre uma versão publicada.
+model Automation {
+  id                 String           @id @default(uuid()) @db.Uuid
+  organizationId     String           @db.Uuid
+  createdById        String?          @db.Uuid
+  name               String           @db.VarChar(120)
+  description        String?          @db.VarChar(500)
+  status             AutomationStatus @default(DRAFT)
+  draftGraph         Json             @default("{\"nodes\":[],\"edges\":[]}")
+  settings           Json             @default("{}")
+  publishedVersionId String?          @db.Uuid
+  lastRunAt          DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  deletedAt          DateTime?
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  versions     AutomationVersion[]
+  runs         AutomationRun[]
+
+  @@index([organizationId, deletedAt])
+}
+
+/// Fotografia imutável do fluxo publicado. Editar o rascunho não altera execuções em andamento.
+model AutomationVersion {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  automationId   String   @db.Uuid
+  version        Int
+  graph          Json
+  settings       Json     @default("{}")
+  triggerType    String   @db.VarChar(40)
+  triggerConfig  Json     @default("{}")
+  /// Versão criada só para "Testar fluxo" (não recebe gatilhos).
+  isTest         Boolean  @default(false)
+  createdById    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  automation Automation      @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  runs       AutomationRun[]
+
+  @@unique([automationId, version])
+  @@index([organizationId, triggerType])
+}
+
+model AutomationRun {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  automationId   String              @db.Uuid
+  versionId      String              @db.Uuid
+  leadId         String              @db.Uuid
+  status         AutomationRunStatus @default(RUNNING)
+  isTest         Boolean             @default(false)
+  currentNodeId  String?             @db.VarChar(60)
+  /// "TIMER" (espera programada) ou "REPLY" (aguardando resposta do contato).
+  waitingFor     String?             @db.VarChar(10)
+  waitUntil      DateTime?
+  triggerType    String              @db.VarChar(40)
+  triggerData    Json                @default("{}")
+  /// Estado da conversa: última resposta, intenção, contagem de mensagens por agente etc.
+  context        Json                @default("{}")
+  outcome        String?             @db.VarChar(40)
+  error          String?             @db.VarChar(1000)
+  idempotencyKey String?             @unique @db.VarChar(200)
+  startedById    String?             @db.Uuid
+  startedAt      DateTime            @default(now())
+  completedAt    DateTime?
+  updatedAt      DateTime            @updatedAt
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  automation   Automation        @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  version      AutomationVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  lead         Lead              @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  steps        AutomationStep[]
+  jobs         AutomationJob[]
+
+  @@index([organizationId, status, startedAt])
+  @@index([automationId, status])
+  @@index([leadId, status])
+}
+
+/// Registro de cada módulo executado (linha do tempo da execução).
+model AutomationStep {
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @db.Uuid
+  runId          String               @db.Uuid
+  nodeId         String               @db.VarChar(60)
+  nodeType       String               @db.VarChar(60)
+  label          String               @db.VarChar(200)
+  status         AutomationStepStatus
+  input          Json                 @default("{}")
+  output         Json                 @default("{}")
+  error          String?              @db.VarChar(1000)
+  attempt        Int                  @default(1)
+  startedAt      DateTime             @default(now())
+  finishedAt     DateTime?
+  durationMs     Int?
+
+  run AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, startedAt])
+  @@index([organizationId, nodeType, startedAt])
+}
+
+/// Agenda durável do motor: executar módulo ou encerrar uma espera (tempo ou resposta).
+model AutomationJob {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  runId          String              @db.Uuid
+  nodeId         String              @db.VarChar(60)
+  /// EXECUTE = rodar o módulo; TIMEOUT = fim de uma espera.
+  kind           String              @db.VarChar(20)
+  runAt          DateTime
+  status         AutomationJobStatus @default(PENDING)
+  attempts       Int                 @default(0)
+  lockedAt       DateTime?
+  lockedBy       String?             @db.VarChar(80)
+  payload        Json                @default("{}")
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  run AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt])
+  @@index([runId, status])
+}
+
+/// Um contato é conduzido por uma execução por vez (evita dois agentes respondendo juntos).
+model AutomationLock {
+  leadId         String   @id @db.Uuid
+  organizationId String   @db.Uuid
+  runId          String   @db.Uuid
+  expiresAt      DateTime
+}
+
+/// Perfil de agente conversacional (atendimento, vendas, follow-up…). Usa a chave de IA da organização.
+model ConversationAgent {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  role           String   @db.VarChar(30)
+  name           String   @db.VarChar(80)
+  instructions   String   @default("") @db.VarChar(6000)
+  knowledgeBase  String   @default("") @db.VarChar(20000)
+  tone           String   @default("cordial e objetivo") @db.VarChar(120)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+model MediaFolder {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @db.Uuid
+  name           String   @db.VarChar(80)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assets       MediaAsset[]
+
+  @@unique([organizationId, name])
+}
+
+/// Material comercial. Sem serviço de arquivos configurado, o conteúdo fica no Postgres (storage = "db").
+model MediaAsset {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  folderId       String?   @db.Uuid
+  createdById    String?   @db.Uuid
+  name           String    @db.VarChar(200)
+  kind           String    @db.VarChar(20)
+  mimeType       String    @db.VarChar(120)
+  sizeBytes      Int
+  storage        String    @default("db") @db.VarChar(20)
+  storageKey     String?   @db.VarChar(500)
+  data           Bytes?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  deletedAt      DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  folder       MediaFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, kind, deletedAt])
 }

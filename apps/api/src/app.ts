@@ -16,8 +16,13 @@ import { crmRouter } from "./modules/crm/crm.routes.js";
 import { whatsappRouter } from "./whatsapp/whatsapp.routes.js";
 import { workspaceRouter } from "./modules/workspace/workspace.routes.js";
 import { membersRouter } from "./modules/members/members.routes.js";
+import { automationsRouter } from "./automations/automations.routes.js";
+import { mediaRouter } from "./media/media.routes.js";
+import { registerAutomationTriggers } from "./automations/triggers.js";
 
 export function createApp() {
+  // Gatilhos das automações reagem aos eventos do CRM e do WhatsApp deste processo.
+  registerAutomationTriggers();
   const app = express();
   app.disable("x-powered-by");
   // Render/Railway ficam atrás de um proxy; necessário para req.ip e rate limit corretos.
@@ -32,7 +37,10 @@ export function createApp() {
       methods: ["GET", "POST", "PATCH", "PUT", "DELETE"],
     }),
   );
-  app.use(express.json({ limit: "200kb" }));
+  // Fluxos de automação (com bases de conhecimento) passam de 200 KB; o resto da API segue enxuto.
+  const smallJson = express.json({ limit: "200kb" });
+  const flowJson = express.json({ limit: "2mb" });
+  app.use((req, res, next) => (req.path.startsWith("/api/automations") ? flowJson : smallJson)(req, res, next));
   app.use(cookieParser());
   if (!env.isTest) app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === "/api/health" } }));
 
@@ -60,6 +68,8 @@ export function createApp() {
   app.use("/api/whatsapp", whatsappRouter);
   app.use("/api/workspace", workspaceRouter);
   app.use("/api/members", membersRouter);
+  app.use("/api/automations", automationsRouter);
+  app.use("/api/media", mediaRouter);
 
   app.use("/api", notFoundHandler);
   app.use(errorHandler);

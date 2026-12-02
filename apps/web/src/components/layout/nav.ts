@@ -8,6 +8,7 @@ import {
   Search,
   Settings,
   Smartphone,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -28,6 +29,7 @@ export const NAV: NavItem[] = [
   { to: "/crm", label: "CRM Kanban", icon: KanbanSquare, stage: 3, ready: true },
   { to: "/whatsapp", label: "WhatsApp", icon: Smartphone, stage: 4, ready: true },
   { to: "/mensagens", label: "Central de Mensagens", icon: MessagesSquare, stage: 4, ready: true },
+  { to: "/automacoes", label: "Automações", icon: Workflow, stage: 7, ready: true },
   { to: "/agenda", label: "Agenda", icon: CalendarCheck, stage: 5, ready: true },
   { to: "/relatorios", label: "Relatórios", icon: BarChart3, stage: 6, ready: true },
   { to: "/configuracoes", label: "Configurações", icon: Settings, stage: 1, ready: true },

@@ -3,7 +3,8 @@ import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { AppError, badRequest, notFound } from "../lib/errors.js";
 import { officeEvents } from "../office/events/office-events.js";
-import { phoneVariants, type InboundMessage } from "./provider.js";
+import { domainEvents } from "../lib/domain-events.js";
+import { phoneVariants, type InboundMessage, type OutboundMedia } from "./provider.js";
 
 /** Pedidos de descadastro reconhecidos automaticamente (resposta curta e explícita). */
 const OPT_OUT = /^\s*(sair|parar|pare|stop|cancelar|descadastrar|remover|n[aã]o quero( mais)?( receber)?|n[aã]o tenho interesse|me tira( da lista)?|n[aã]o me (mande|envie) mais)\b/i;
@@ -29,6 +30,10 @@ export function serializeMessage(m: WhatsAppMessage) {
     sendAfter: m.sendAfter,
     sentAt: m.sentAt,
     createdAt: m.createdAt,
+    mediaKind: m.mediaKind,
+    mediaAssetId: m.mediaAssetId,
+    automationRunId: m.automationRunId,
+    fromAutomation: !!m.automationRunId,
   };
 }
 
@@ -150,7 +155,23 @@ async function notifyReply(organizationId: string, lead: { id: string; companyNa
   }
 }
 
-type Sender = (organizationId: string) => Promise<{ provider: { sendText(to: string, body: string): Promise<string> } }>;
+type Sender = (organizationId: string) => Promise<{ provider: { sendText(to: string, body: string): Promise<string>; sendMedia?(to: string, media: OutboundMedia): Promise<string> } }>;
+
+/** Monta a mídia de uma mensagem da fila (arquivo da biblioteca ou localização). */
+async function outboundMedia(m: WhatsAppMessage): Promise<OutboundMedia> {
+  const meta = (m.mediaMeta ?? {}) as { caption?: string; asVoice?: boolean; latitude?: number; longitude?: number; name?: string; address?: string };
+  if (m.mediaKind === "LOCATION") {
+    if (typeof meta.latitude !== "number" || typeof meta.longitude !== "number") throw new Error("Localização sem coordenadas");
+    return { kind: "LOCATION", latitude: meta.latitude, longitude: meta.longitude, name: meta.name, address: meta.address };
+  }
+  const asset = m.mediaAssetId ? await prisma.mediaAsset.findFirst({ where: { id: m.mediaAssetId, organizationId: m.organizationId, deletedAt: null } }) : null;
+  if (!asset?.data) throw new Error("O arquivo foi excluído da biblioteca de mídia");
+  const data = Buffer.from(asset.data);
+  if (m.mediaKind === "AUDIO") return { kind: "AUDIO", data, mimeType: asset.mimeType, asVoice: meta.asVoice };
+  if (m.mediaKind === "DOCUMENT") return { kind: "DOCUMENT", data, mimeType: asset.mimeType, fileName: asset.name, caption: meta.caption };
+  if (m.mediaKind === "IMAGE" || m.mediaKind === "VIDEO") return { kind: m.mediaKind, data, mimeType: asset.mimeType, caption: meta.caption };
+  throw new Error(`Tipo de mídia desconhecido: ${m.mediaKind}`);
+}
 
 /** Despachante: envia, uma por vez, as mensagens cujo horário chegou. */
 export async function dispatchDue(getProvider: Sender) {
@@ -169,7 +190,13 @@ export async function dispatchDue(getProvider: Sender) {
       const blocked = await prisma.suppressionList.findUnique({ where: { organizationId_phoneE164: { organizationId: m.organizationId, phoneE164: m.conversation.contactPhone } } });
       if (blocked) throw new Error("Contato entrou na lista de bloqueio antes do envio");
       const { provider } = await getProvider(m.organizationId);
-      const externalId = await provider.sendText(m.conversation.contactPhone, m.body);
+      let externalId: string;
+      if (m.mediaKind) {
+        if (!provider.sendMedia) throw new Error("A conexão atual do WhatsApp não envia este tipo de mídia");
+        externalId = await provider.sendMedia(m.conversation.contactPhone, await outboundMedia(m));
+      } else {
+        externalId = await provider.sendText(m.conversation.contactPhone, m.body);
+      }
       const sent = await prisma.whatsAppMessage.update({ where: { id: m.id }, data: { status: "SENT", externalId, sentAt: new Date() } });
       await prisma.whatsAppConversation.update({ where: { id: m.conversationId }, data: { lastMessageAt: new Date() } });
       if (m.conversation.leadId) {
@@ -188,6 +215,7 @@ export async function dispatchDue(getProvider: Sender) {
       }
       const failed = await prisma.whatsAppMessage.update({ where: { id: m.id }, data: { status: "FAILED", error: (err as Error).message.slice(0, 500) } });
       officeEvents.publish(m.organizationId, "message:updated", { message: serializeMessage(failed), conversationId: m.conversationId });
+      if (m.automationRunId) domainEvents.emit("whatsapp.message_failed", { organizationId: m.organizationId, messageId: m.id, automationRunId: m.automationRunId, error: (err as Error).message.slice(0, 500) });
       logger.warn({ err: (err as Error).message, messageId: m.id }, "falha no envio de WhatsApp");
     }
   }
@@ -202,11 +230,18 @@ export async function handleInbound(organizationId: string, connectionId: string
   // O WhatsApp pode informar o celular sem o nono dígito: procura pelas duas formas.
   const variants = phoneVariants(msg.fromE164);
   let conversation = await prisma.whatsAppConversation.findFirst({ where: { connectionId, contactPhone: { in: variants } }, orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } } });
-  const lead = conversation?.leadId
+  let lead = conversation?.leadId
     ? await prisma.lead.findFirst({ where: { id: conversation.leadId, deletedAt: null } })
     : await prisma.lead.findFirst({ where: { organizationId, phoneE164: { in: variants }, deletedAt: null } });
+  // Contato desconhecido só vira lead se uma automação ativa pedir isso explicitamente.
+  let leadCreated = false;
+  if (!conversation && !lead && (await automationAcceptsNewContacts(organizationId))) {
+    lead = await createLeadFromContact(organizationId, msg.fromE164, msg.pushName);
+    leadCreated = !!lead;
+  }
   const phone = conversation?.contactPhone ?? lead?.phoneE164 ?? msg.fromE164;
   if (!conversation && !lead) return;
+  const isFirst = !conversation?.lastInboundAt && (!conversation || (await prisma.whatsAppMessage.count({ where: { conversationId: conversation.id, direction: "INBOUND" } })) === 0);
   conversation ??= await prisma.whatsAppConversation.create({ data: { organizationId, connectionId, contactPhone: phone, leadId: lead?.id } });
 
   let message;
@@ -230,13 +265,82 @@ export async function handleInbound(organizationId: string, connectionId: string
     await notifyReply(organizationId, lead, msg.body);
   }
 
-  if (isOptOut(msg.body)) {
+  const optOut = isOptOut(msg.body);
+  if (optOut) {
     await suppress(organizationId, null, phone, "Pediu para não receber mensagens (resposta automática detectada)", "opt_out");
     if (lead) {
       await prisma.leadActivity.create({ data: { organizationId, leadId: lead.id, type: "LEAD_UPDATED", description: "Pediu para não receber mensagens — contato bloqueado" } });
     }
   }
   officeEvents.publish(organizationId, "message:new", { message: serializeMessage(message), conversationId: conversation.id });
+  if (lead) {
+    domainEvents.emit("whatsapp.inbound", { organizationId, leadId: lead.id, conversationId: conversation.id, messageId: message.id, body: msg.body, isFirst, optOut, leadCreated });
+  }
+}
+
+/** Há automação ativa que reage a contatos ainda não cadastrados? */
+async function automationAcceptsNewContacts(organizationId: string) {
+  const active = await prisma.automation.findMany({ where: { organizationId, status: "ACTIVE", deletedAt: null, publishedVersionId: { not: null } }, select: { publishedVersionId: true } });
+  if (!active.length) return false;
+  const versions = await prisma.automationVersion.findMany({
+    where: { id: { in: active.map((a) => a.publishedVersionId!) }, triggerType: { in: ["trigger.first_message", "trigger.message_received"] } },
+    select: { triggerType: true, triggerConfig: true },
+  });
+  return versions.some((v) => {
+    const cfg = v.triggerConfig as { createLead?: boolean; existingLead?: string };
+    return v.triggerType === "trigger.first_message" ? cfg.createLead !== false : cfg.existingLead !== "existing";
+  });
+}
+
+/** Cadastra no CRM quem iniciou a conversa (base legal: o próprio contato procurou a empresa). */
+async function createLeadFromContact(organizationId: string, phoneE164: string, pushName?: string) {
+  const pipeline = await prisma.pipeline.findFirst({ where: { organizationId, isDefault: true }, include: { stages: { orderBy: { position: "asc" }, take: 1 } } });
+  if (!pipeline?.stages[0]) return null;
+  const source = await prisma.leadSource.upsert({
+    where: { organizationId_type_label: { organizationId, type: "MANUAL", label: "WhatsApp (contato recebido)" } },
+    create: { organizationId, type: "MANUAL", label: "WhatsApp (contato recebido)" },
+    update: {},
+  });
+  const name = pushName?.trim().slice(0, 120) || null;
+  return prisma.lead.create({
+    data: {
+      organizationId,
+      pipelineId: pipeline.id,
+      stageId: pipeline.stages[0].id,
+      sourceId: source.id,
+      companyName: name ?? phoneE164,
+      contactName: name,
+      phone: phoneE164,
+      phoneE164,
+      hasWhatsapp: true,
+      consentBasis: "CONSENT",
+      activities: { create: { organizationId, type: "LEAD_CREATED", description: "Cadastrado ao enviar mensagem no WhatsApp", metadata: { consent: "contato iniciado pelo cliente" } } },
+    },
+  });
+}
+
+/**
+ * Mensagem escrita no celular conectado. Espera alguns segundos para separar dos envios da própria
+ * plataforma (que chegam pelo mesmo evento) e registra só em conversas já existentes.
+ */
+export async function handleOwnMessage(organizationId: string, connectionId: string, msg: InboundMessage, delayMs = 4000) {
+  if (!msg.fromE164) return;
+  if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+  if (await prisma.whatsAppMessage.findUnique({ where: { externalId: msg.externalId }, select: { id: true } })) return;
+  const conversation = await prisma.whatsAppConversation.findFirst({ where: { connectionId, contactPhone: { in: phoneVariants(msg.fromE164) } } });
+  if (!conversation) return;
+  let message;
+  try {
+    message = await prisma.whatsAppMessage.create({
+      data: { organizationId, conversationId: conversation.id, direction: "OUTBOUND", body: msg.body.slice(0, 4096), status: "SENT", externalId: msg.externalId, sentAt: msg.timestamp },
+    });
+  } catch (err) {
+    if ((err as { code?: string }).code === "P2002") return;
+    throw err;
+  }
+  await prisma.whatsAppConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: msg.timestamp } });
+  officeEvents.publish(organizationId, "message:new", { message: serializeMessage(message), conversationId: conversation.id });
+  if (conversation.leadId) domainEvents.emit("whatsapp.human_outbound", { organizationId, leadId: conversation.leadId, conversationId: conversation.id, messageId: message.id });
 }
 
 export async function handleDelivery(organizationId: string, u: { externalId: string; status: "DELIVERED" | "READ" | "FAILED" }) {
@@ -259,6 +363,14 @@ export async function suppress(organizationId: string, userId: string | null, ph
     where: { conversationId: { in: convs.map((c) => c.id) }, status: "QUEUED" },
     data: { status: "FAILED", error: "Cancelada: contato na lista de bloqueio" },
   });
+  // Descadastro encerra na hora as automações do contato.
+  const runs = await prisma.automationRun.findMany({ where: { organizationId, status: { in: ["RUNNING", "WAITING"] }, lead: { phoneE164: { in: phoneVariants(phoneE164) } } }, select: { id: true } });
+  if (runs.length) {
+    const ids = runs.map((r) => r.id);
+    await prisma.automationRun.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED", outcome: "opted_out", waitingFor: null, completedAt: new Date(), error: "Contato pediu para não receber mensagens" } });
+    await prisma.automationJob.updateMany({ where: { runId: { in: ids }, status: "PENDING" }, data: { status: "CANCELLED" } });
+    await prisma.automationLock.deleteMany({ where: { runId: { in: ids } } });
+  }
 }
 
 export async function setConversationPaused(organizationId: string, conversationId: string, paused: boolean) {

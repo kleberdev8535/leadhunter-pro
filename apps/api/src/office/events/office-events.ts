@@ -23,7 +23,8 @@ export type OfficeEventName =
   | "message:new"
   | "message:updated"
   | "notification:new"
-  | "team:updated";
+  | "team:updated"
+  | "automation:run_updated";
 
 export interface OfficeEvent {
   organizationId: string;

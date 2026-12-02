@@ -8,7 +8,7 @@ import { BaileysProvider } from "./baileys/baileys.provider.js";
 import { clearAuthState } from "./baileys/auth-state.js";
 import { decryptSecret } from "../lib/crypto.js";
 import type { ProviderFactory, WhatsAppProvider } from "./provider.js";
-import { handleDelivery, handleInbound } from "./messages.service.js";
+import { handleDelivery, handleInbound, handleOwnMessage } from "./messages.service.js";
 
 const PROVIDER = "WHATSAPP_QR" as const;
 const MAX_RECONNECTS = 6;
@@ -68,6 +68,7 @@ function start(organizationId: string, connectionId: string): Live {
     },
     onClose: ({ loggedOut, reason }) => void handleClose(organizationId, entry, loggedOut, reason),
     onMessage: (msg) => void handleInbound(organizationId, connectionId, msg).catch((err) => logger.error({ err }, "falha ao registrar mensagem recebida")),
+    onOwnMessage: (msg) => void handleOwnMessage(organizationId, connectionId, msg).catch((err) => logger.error({ err }, "falha ao registrar mensagem do celular")),
     onDelivery: (u) => void handleDelivery(organizationId, u).catch(() => undefined),
     onLog: (level, message) => void log(organizationId, connectionId, level, message),
   });

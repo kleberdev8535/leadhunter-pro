@@ -14,6 +14,7 @@ import { MESSAGE_KINDS } from "../tasks/task.schemas.js";
 import { prisma } from "../lib/prisma.js";
 import { notFound } from "../lib/errors.js";
 import { PermanentError } from "../tasks/task.errors.js";
+import { domainEvents } from "../lib/domain-events.js";
 
 const id = z.object({ id: z.string().uuid() });
 const leadParams = z.object({ leadId: z.string().uuid() });
@@ -71,7 +72,11 @@ whatsappRouter.get("/leads/:leadId/drafts", validate(leadParams, "params"), asyn
 whatsappRouter.post("/messages", validate(sendSchema), async (req, res) => {
   const { organizationId, userId } = authOf(req);
   const { message, duplicate } = await msgs.queueMessage(organizationId, userId, req.body);
-  if (!duplicate) await audit({ action: "whatsapp.message_queued", organizationId, userId, entity: "WhatsAppMessage", entityId: message.id, req });
+  if (!duplicate) {
+    await audit({ action: "whatsapp.message_queued", organizationId, userId, entity: "WhatsAppMessage", entityId: message.id, req });
+    // Uma pessoa assumiu a conversa: automações configuradas para isso param.
+    domainEvents.emit("whatsapp.human_outbound", { organizationId, leadId: req.body.leadId, conversationId: message.conversationId, messageId: message.id });
+  }
   res.status(duplicate ? 200 : 201).json(message);
 });
 

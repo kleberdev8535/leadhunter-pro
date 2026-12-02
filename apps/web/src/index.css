@@ -126,3 +126,98 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Canvas do construtor de automações (React Flow) com os tokens da plataforma, no claro e no escuro. */
+.automation-canvas {
+  --xy-background-color: transparent;
+  --xy-background-pattern-dots-color: var(--border);
+  --xy-edge-stroke: var(--muted);
+  --xy-edge-stroke-selected: var(--primary);
+  --xy-connectionline-stroke: var(--primary);
+  --xy-minimap-background-color: var(--surface);
+  --xy-minimap-mask-background-color: color-mix(in srgb, var(--background) 70%, transparent);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-background-color-hover: var(--surface-muted);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-selection-background-color: color-mix(in srgb, var(--primary) 8%, transparent);
+  --xy-selection-border: 1px dashed var(--primary);
+}
+.automation-canvas .react-flow__minimap,
+.automation-canvas .react-flow__controls {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.45);
+}
+.automation-canvas .react-flow__node.selected,
+.automation-canvas .react-flow__node:focus-visible {
+  outline: none;
+}
+
+/* Editor de automação em tela cheia: tema escuro próprio, no estilo de construtor de funis. */
+.flow-theme {
+  --background: #141414;
+  --surface: #1f1f1f;
+  --surface-muted: #2a2a2a;
+  --border: #333333;
+  --foreground: #f2f2f2;
+  --muted: #9a9a9a;
+  --primary-soft: #2a1416;
+  color-scheme: dark;
+}
+/* Campos dentro dos nós: mais escuros que o card e compactos. */
+.flow-node-body {
+  --surface: #1a1a1a;
+  --surface-muted: #2e2e2e;
+  --border: #3d3d3d;
+}
+.flow-node-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.flow-node-body select {
+  height: 2rem;
+  font-size: 12px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.flow-node-body textarea {
+  font-size: 12px;
+  min-height: 3.5rem;
+}
+.flow-node-body audio,
+.flow-node-body video,
+.flow-node-body img {
+  max-width: 100%;
+  border-radius: 8px;
+}
+.flow-field-missing input,
+.flow-field-missing select,
+.flow-field-missing textarea,
+.flow-field-missing .rounded-lg.border {
+  border-color: rgb(239 68 68 / 0.75);
+}
+.flow-node-tool {
+  display: flex;
+  width: 1.625rem;
+  height: 1.625rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid #3a3a3a;
+  background: #262626;
+  color: #c8c8c8;
+  transition: color 0.12s, background 0.12s;
+}
+.flow-node-tool:hover {
+  background: #333333;
+  color: #ffffff;
+}
+.automation-canvas .react-flow__handle {
+  transition: transform 0.12s ease;
+}
+.automation-canvas .react-flow__handle:hover {
+  transform: translate(50%, -50%) scale(1.35);
+}
+.automation-canvas .react-flow__handle-left:hover {
+  transform: translate(-50%, -50%) scale(1.35);
+}
