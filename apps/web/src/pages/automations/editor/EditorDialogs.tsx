@@ -183,7 +183,7 @@ export function SettingsDialog({ open, onOpenChange, value, onApply }: { open: b
           <Input id="set-desc" value={d.description} maxLength={500} onChange={(e) => setD({ ...d, description: e.target.value })} />
         </Field>
         <div className="space-y-4 border-t pt-4">
-          <Toggle label="Respeitar horário comercial" help="Mensagens fora da janela de envio (Configurações → WhatsApp) esperam o próximo horário permitido." value={s.respectBusinessHours} onChange={(v) => set({ respectBusinessHours: v })} />
+          <Toggle label="Só enviar no horário comercial" help="Desligado: as mensagens saem na hora. Ligado: fora da janela de envio (Configurações → WhatsApp) elas esperam o próximo horário permitido." value={s.respectBusinessHours} onChange={(v) => set({ respectBusinessHours: v })} />
           <Toggle label="Parar quando um atendente responder" help="Se alguém da equipe escrever para o lead, a automação é encerrada para ele." value={s.stopOnHumanReply} onChange={(v) => set({ stopOnHumanReply: v })} />
           <Toggle label="Permitir que o lead entre de novo" help="Desligado: cada lead passa por esta automação uma única vez." value={s.allowReentry} onChange={(v) => set({ allowReentry: v })} />
           <div className="space-y-1.5">

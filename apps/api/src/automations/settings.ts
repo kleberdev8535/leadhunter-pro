@@ -2,8 +2,8 @@ import { z } from "zod";
 
 /** Configurações de cada automação (painel "Configurações" do editor). */
 export const settingsSchema = z.object({
-  /** Mensagens só saem no horário comercial definido em Configurações → Prospecção. */
-  respectBusinessHours: z.boolean().default(true),
+  /** Desligado por padrão: as mensagens saem na hora. Ligado: só no horário comercial (Configurações → WhatsApp). */
+  respectBusinessHours: z.boolean().default(false),
   /** Se uma pessoa escrever para o contato (pela plataforma ou pelo celular), a automação para. */
   stopOnHumanReply: z.boolean().default(true),
   /** Permite que o mesmo lead passe de novo por esta automação depois de concluir. */

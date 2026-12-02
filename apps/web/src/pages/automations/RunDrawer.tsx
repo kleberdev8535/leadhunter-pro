@@ -144,7 +144,7 @@ export function RunTimeline({ runId, onFocusNode }: { runId: string; onFocusNode
   const active = r.status === "RUNNING" || r.status === "WAITING";
   const nodeName = (id: string) => {
     const node = r.graph.nodes.find((n) => n.id === id);
-    return node?.data.label || r.steps.find((s) => s.nodeId === id)?.label || (node && catalog.data?.map.get(node.type)?.label) || "módulo";
+    return node?.data.label || (node && catalog.data?.map.get(node.type)?.label) || "módulo";
   };
 
   return (
