@@ -274,6 +274,38 @@ const keywords: NodeHandler = {
   },
 };
 
+/** Caminho cuja palavra aparece na mensagem (o primeiro, na ordem configurada) ou "other". */
+function pickRoute(cfg: Record<string, unknown>, text: string) {
+  const routes = Array.isArray(cfg.routes) ? (cfg.routes as { id?: string; label?: string; keywords?: unknown }[]) : [];
+  const t = normalize(text);
+  for (const r of routes) {
+    if (typeof r.id !== "string") continue;
+    const words = (Array.isArray(r.keywords) ? r.keywords : []).filter((k): k is string => typeof k === "string").map((k) => normalize(k.trim())).filter(Boolean);
+    const hit = words.find((w) => t.includes(w));
+    if (hit) return { id: r.id, label: r.label?.trim() || "caminho", hit };
+  }
+  return null;
+}
+
+const replyRouter: NodeHandler = {
+  async execute(ec) {
+    // O cliente pode ter respondido antes de a execução chegar aqui (ex.: enquanto o áudio saía).
+    const pending = await pendingInbound(ec.run, ec.ctx);
+    if (pending.length) return replyRouter.onReply!(ec, pending);
+    const until = new Date(Date.now() + cfgNumber(ec.cfg, "replyTimeoutHours", 24) * 3_600_000);
+    return { type: "wait", waitingFor: "REPLY", until, output: { until: until.toISOString() }, label: "Aguardando a resposta do cliente", acceptsReply: true };
+  },
+  async onReply(ec, pending) {
+    markHandled(ec.ctx, pending);
+    const text = pending.map((p) => p.body).join(" ");
+    const route = pickRoute(ec.cfg, text);
+    const reply = text.slice(0, 500);
+    if (!route) return next("other", { reply }, "Cliente respondeu, sem palavra de nenhum caminho");
+    return next(route.id, { reply, found: route.hit }, `Cliente falou "${route.hit}": caminho ${route.label}`);
+  },
+  onTimeout: async () => next("no_reply", {}, "Cliente não respondeu no prazo"),
+};
+
 const intentCheck: NodeHandler = {
   async execute(ec) {
     const intent = ec.ctx.intent ?? "OTHER";
@@ -528,6 +560,7 @@ export const NODE_HANDLERS: Record<string, NodeHandler> = {
   "control.wait_reply": waitReply,
   "control.replied": replied,
   "control.keywords": keywords,
+  "control.reply_router": replyRouter,
   "control.intent": intentCheck,
   "control.condition": condition,
   "control.split": split,

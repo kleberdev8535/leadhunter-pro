@@ -398,6 +398,33 @@ function RawFieldInput({ field: f, value, onChange, options, selfId, onMediaUplo
         </div>
       );
     }
+    case "routes": {
+      const routes = list as { id: string; label: string; keywords: string[] }[];
+      const nextId = () => {
+        for (let n = 1; n < 100; n++) if (!routes.some((r) => r.id === `r${n}`)) return `r${n}`;
+        return `r${Date.now().toString(36)}`;
+      };
+      const update = (i: number, patch: Partial<{ label: string; keywords: string[] }>) => onChange(routes.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+      return (
+        <div className="space-y-2">
+          {routes.map((r, i) => (
+            <div key={r.id} className="space-y-1.5 rounded-lg border bg-surface-muted/40 p-2">
+              <div className="flex items-center gap-1.5">
+                <span className="w-5 shrink-0 text-center text-[11px] font-semibold text-muted">{i + 1}</span>
+                <Input value={r.label} aria-label="Nome do caminho" placeholder="Nome do caminho (ex.: Preço)" onChange={(e) => update(i, { label: e.target.value })} className="h-8 flex-1" />
+                <Button type="button" variant="ghost" size="icon" className="size-7" disabled={routes.length <= 1} onClick={() => onChange(routes.filter((_, j) => j !== i))} aria-label={`Remover ${r.label}`}>
+                  <Trash2 className="size-3.5" />
+                </Button>
+              </div>
+              <KeywordsInput id={`${id}-${r.id}`} placeholder="Palavras que ativam (Enter)" value={Array.isArray(r.keywords) ? r.keywords : []} onChange={(keywords) => update(i, { keywords })} />
+            </div>
+          ))}
+          <Button type="button" size="sm" variant="secondary" disabled={routes.length >= 12} onClick={() => onChange([...routes, { id: nextId(), label: "", keywords: [] }])}>
+            <Plus /> Adicionar caminho
+          </Button>
+        </div>
+      );
+    }
     case "paths": {
       const paths = list as { id: string; label: string; weight: number }[];
       const total = paths.reduce((n, p) => n + (Number(p.weight) || 0), 0);

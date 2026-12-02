@@ -17,7 +17,7 @@ import {
   type Connection,
   type IsValidConnection,
 } from "@xyflow/react";
-import { AlertCircle, ArrowLeft, CheckCircle2, FlaskConical, History, LayoutGrid, Pause, Play, Plus, Redo2, Save, Settings2, ShieldCheck, Undo2, Users, X } from "lucide-react";
+import { Activity, AlertCircle, ArrowLeft, CheckCircle2, FlaskConical, History, LayoutGrid, Pause, Play, Plus, Redo2, Save, Settings2, ShieldCheck, Undo2, Users, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/auth/AuthProvider";
 import { useRealtime } from "@/lib/realtime";
@@ -26,10 +26,11 @@ import { Button } from "@/components/ui/button";
 import { Badge, Card, Kbd } from "@/components/ui/primitives";
 import { ErrorBoundary, ErrorState } from "@/components/states";
 import { moduleColor } from "../module-ui";
-import { defaultConfig, outputsFor, STATUS_LABEL, STATUS_TONE, useCatalog, useEditorOptions, type AutomationDetail, type GraphIssue, type RunDetail } from "../types";
+import { defaultConfig, outputsFor, RUN_STATUS_LABEL, RUN_STATUS_TONE, STATUS_LABEL, STATUS_TONE, useCatalog, useEditorOptions, type AutomationDetail, type GraphIssue, type RunDetail, type RunSummary } from "../types";
 import { DeletableEdge, ModuleNodeCard } from "./canvas-parts";
 import { ConfigPanel } from "./ConfigPanel";
 import { HistorySheet, SettingsDialog, StartDialog, TestDialog, type MetaDraft } from "./EditorDialogs";
+import { RunTimeline } from "../RunDrawer";
 import { autoLayout, EditorContext, fromRF, newId, toRF, type EditorActions, type FlowEdgeRF, type ModuleNode, type RunNodeState } from "./flow";
 import { DRAG_MIME, Palette } from "./Palette";
 
@@ -72,6 +73,8 @@ function Editor() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [runFocus, setRunFocus] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  /** "Ver execução": painel ao vivo que acompanha a execução mais recente. */
+  const [live, setLive] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const loaded = useRef(false);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -326,8 +329,9 @@ function Editor() {
     onSuccess: (r) => {
       setDialog(null);
       setRunFocus(r.runId);
-      setHistoryOpen(true);
-      toast.success("Teste iniciado. Acompanhe o caminho destacado no canvas.");
+      setDetailsId(null);
+      setLive(true);
+      toast.success("Teste iniciado. Acompanhe ao vivo no canvas.");
     },
     onError: handleFlowError,
   });
@@ -345,15 +349,52 @@ function Editor() {
     queryKey: ["automations", "run", runFocus],
     queryFn: () => api<RunDetail>(`/api/automations/runs/${runFocus}`),
     enabled: !!runFocus,
-    refetchInterval: (q) => (["RUNNING", "WAITING"].includes(q.state.data?.status ?? "") ? 4000 : false),
+    refetchInterval: (q) => (["RUNNING", "WAITING"].includes(q.state.data?.status ?? "") ? (live ? 2000 : 4000) : false),
   });
+  const runActive = (s?: string) => s === "RUNNING" || s === "WAITING";
+  // Ao vivo: segue a execução mais recente (troca quando a atual termina e outra começa).
+  const latest = useQuery({
+    queryKey: ["automations", "runs", "latest", id],
+    queryFn: () => api<RunSummary[]>(`/api/automations/runs?automationId=${id}&includeTests=true&limit=1`),
+    enabled: live,
+    refetchInterval: live ? 4000 : false,
+  });
+  const follow = useRef({ live, runFocus, status: run.data?.status });
+  follow.current = { live, runFocus, status: run.data?.status };
+  const followRun = useCallback((runId: string) => {
+    const f = follow.current;
+    if (!f.live || runId === f.runFocus) return;
+    if (f.runFocus && runActive(f.status)) return; // não troca no meio de uma execução em andamento
+    setRunFocus(runId);
+  }, []);
+  useEffect(() => {
+    const newest = latest.data?.[0];
+    if (newest) followRun(newest.id);
+  }, [latest.data, followRun]);
   useRealtime({
     "automation:run_updated": (p: { automationId: string; runId: string }) => {
       if (p.automationId !== id) return;
       void qc.invalidateQueries({ queryKey: ["automations", "runs"] });
       void qc.invalidateQueries({ queryKey: ["automations", "run", p.runId] });
+      followRun(p.runId);
     },
   });
+  const openLive = () => {
+    setDetailsId(null);
+    setHistoryOpen(false);
+    setLive(true);
+    void latest.refetch();
+  };
+  // Ao vivo: o canvas acompanha o módulo em execução.
+  const currentNode = live && runActive(run.data?.status) ? run.data?.currentNodeId : null;
+  useEffect(() => {
+    if (!currentNode) return;
+    const n = nodesRef.current.find((x) => x.id === currentNode);
+    if (!n) return;
+    const w = n.measured?.width ?? 280;
+    const h = n.measured?.height ?? 200;
+    void rf.setCenter(n.position.x + w / 2, n.position.y + h / 2, { zoom: Math.max(rf.getZoom(), 0.8), duration: 700 });
+  }, [currentNode, rf]);
   const runState = useMemo(() => {
     const m = new Map<string, RunNodeState>();
     const r = runFocus ? run.data : undefined;
@@ -365,9 +406,19 @@ function Editor() {
   }, [run.data, runFocus]);
   const runEdges = useMemo(() => {
     if (!runFocus || !run.data) return edges;
-    const visited = run.data.steps.map((s) => s.nodeId);
+    const r = run.data;
+    // Ordem dos módulos visitados (sem repetir o mesmo módulo seguido) e o atual, se ainda rodando.
+    const visited: string[] = [];
+    for (const s of r.steps) if (s.nodeId && s.nodeId !== "-" && visited.at(-1) !== s.nodeId) visited.push(s.nodeId);
+    if (r.currentNodeId && runActive(r.status) && visited.at(-1) !== r.currentNodeId) visited.push(r.currentNodeId);
     const pairs = new Set(visited.slice(1).map((n, i) => `${visited[i]}>${n}`));
-    return edges.map((e) => (pairs.has(`${e.source}>${e.target}`) ? { ...e, animated: true, style: { stroke: "var(--success)" } } : e));
+    const into = runActive(r.status) && r.currentNodeId && visited.length > 1 ? `${visited.at(-2)}>${r.currentNodeId}` : null;
+    return edges.map((e) => {
+      const key = `${e.source}>${e.target}`;
+      if (key === into) return { ...e, data: { ...e.data, run: "active" }, zIndex: 2 };
+      if (pairs.has(key)) return { ...e, data: { ...e.data, run: "done" }, zIndex: 1 };
+      return e;
+    });
   }, [edges, run.data, runFocus]);
 
   const issueMap = useMemo(() => {
@@ -406,7 +457,7 @@ function Editor() {
   );
   const orderKey = nodes.map((n) => n.id).join(",");
   const order = useMemo(() => new Map(orderKey.split(",").map((nid, i) => [nid, i + 1])), [orderKey]);
-  const ctx = useMemo(() => ({ modules: modules ?? new Map(), options: options.data, issues: issueMap, runState, order, selfId: id, actions }), [modules, options.data, issueMap, runState, order, id, actions]);
+  const ctx = useMemo(() => ({ modules: modules ?? new Map(), options: options.data, issues: issueMap, runState, runOn: !!(runFocus && run.data), order, selfId: id, actions }), [modules, options.data, issueMap, runState, runFocus, run.data, order, id, actions]);
 
   // ── Atalhos ──
   const keys = useRef({ save: () => {}, undo, redo, duplicateSelected, removeSelected });
@@ -522,6 +573,16 @@ function Editor() {
             <span className="mx-1 h-6 w-px bg-[#2e2e2e]" />
             <Button variant="ghost" size="sm" onClick={() => void ensureSaved().then(() => validate()).catch(handleFlowError)}>
               <ShieldCheck /> Validar
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => (live ? (setLive(false), setRunFocus(null)) : openLive())}
+              className={cn(live && "bg-sky-500/15 text-sky-300 hover:bg-sky-500/20 hover:text-sky-200")}
+              title="Acompanhar a execução em tempo real no canvas"
+            >
+              {live ? <span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-75" /><span className="relative inline-flex size-2 rounded-full bg-sky-400" /></span> : <Activity />}
+              Ver execução
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setHistoryOpen(true)}>
               <History /> Histórico
@@ -691,6 +752,41 @@ function Editor() {
               />
             )}
           </div>
+
+          {live && !detailsNode && (
+            <aside className="absolute inset-y-0 right-0 z-20 flex w-[380px] flex-col border-l border-[#2e2e2e] bg-[#1b1b1b] shadow-2xl shadow-black/60">
+              <div className="flex items-center gap-2 border-b border-[#2e2e2e] px-4 py-3">
+                <span className="relative flex size-2.5">
+                  {runActive(run.data?.status) && <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-75" />}
+                  <span className={cn("relative inline-flex size-2.5 rounded-full", runActive(run.data?.status) ? "bg-sky-400" : run.data?.status === "FAILED" ? "bg-red-500" : run.data ? "bg-emerald-400" : "bg-neutral-500")} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold">Execução ao vivo</p>
+                  <p className="truncate text-[11px] text-muted">{run.data ? `${run.data.lead.contactName || run.data.lead.companyName}${run.data.isTest ? " · teste" : ""}` : "Aguardando uma execução começar"}</p>
+                </div>
+                {run.data && <Badge tone={RUN_STATUS_TONE[run.data.status]}>{RUN_STATUS_LABEL[run.data.status]}</Badge>}
+                <Button variant="ghost" size="icon" className="size-8" onClick={() => (setLive(false), setRunFocus(null))} aria-label="Fechar execução ao vivo">
+                  <X />
+                </Button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                {runFocus ? (
+                  <RunTimeline runId={runFocus} onFocusNode={focusNode} />
+                ) : (
+                  <div className="space-y-2 p-6 text-center">
+                    <Activity className="mx-auto size-6 text-muted" />
+                    <p className="text-sm font-medium">Nenhuma execução ainda</p>
+                    <p className="text-xs text-muted">Clique em Testar ou mande a mensagem do gatilho pelo WhatsApp. A execução aparece aqui sozinha, em tempo real.</p>
+                  </div>
+                )}
+              </div>
+              <div className="border-t border-[#2e2e2e] p-3">
+                <Button variant="ghost" size="sm" className="w-full" onClick={() => setHistoryOpen(true)}>
+                  <History /> Ver todas as execuções
+                </Button>
+              </div>
+            </aside>
+          )}
 
           {detailsNode && detailsDef && (
             <ConfigPanel

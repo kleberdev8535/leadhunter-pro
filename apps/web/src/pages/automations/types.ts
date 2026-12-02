@@ -22,7 +22,8 @@ export type FieldType =
   | "keywords"
   | "time"
   | "weekdays"
-  | "paths";
+  | "paths"
+  | "routes";
 export type MediaKind = "IMAGE" | "AUDIO" | "VIDEO" | "DOCUMENT";
 
 export interface FieldDef {
@@ -51,7 +52,7 @@ export interface ModuleDef {
   description: string;
   fields: FieldDef[];
   outputs: OutputDef[];
-  dynamicOutputs?: "paths" | "intents";
+  dynamicOutputs?: "paths" | "intents" | "routes";
   requiresAi?: boolean;
 }
 
@@ -267,6 +268,15 @@ export function outputsFor(def: ModuleDef | undefined, config: Record<string, un
     const raw = valueOf("paths");
     const paths = Array.isArray(raw) ? (raw as { id?: string; label?: string }[]) : [];
     return paths.filter((p) => typeof p?.id === "string").map((p) => ({ id: p.id!, label: p.label || p.id! }));
+  }
+  if (def.dynamicOutputs === "routes") {
+    const raw = valueOf("routes");
+    const routes = Array.isArray(raw) ? (raw as { id?: string; label?: string }[]) : [];
+    return [
+      ...routes.filter((r) => typeof r?.id === "string").map((r) => ({ id: r.id!, label: r.label?.trim() || "Caminho sem nome" })),
+      { id: "other", label: "Outra mensagem" },
+      { id: "no_reply", label: "Sem resposta" },
+    ];
   }
   if (def.dynamicOutputs === "intents") {
     const raw = valueOf("intents");

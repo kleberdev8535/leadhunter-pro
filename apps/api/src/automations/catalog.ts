@@ -7,6 +7,7 @@ export type ModuleCategory = "trigger" | "message" | "ai" | "control" | "crm";
 
 export type FieldType =
   | "text"
+  | "routes"
   | "textarea"
   | "message"
   | "messageList"
@@ -59,7 +60,7 @@ export interface ModuleDef {
   fields: FieldDef[];
   /** Saídas fixas. Módulos com saídas dinâmicas calculam a partir da configuração (outputsFor). */
   outputs: OutputDef[];
-  dynamicOutputs?: "paths" | "intents";
+  dynamicOutputs?: "paths" | "intents" | "routes";
   /** Executa só com a chave de IA configurada. */
   requiresAi?: boolean;
 }
@@ -385,6 +386,28 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   {
+    type: "control.reply_router",
+    category: "control",
+    label: "Caminhos por palavra-chave",
+    description: "Espera o cliente responder e segue pelo caminho da palavra que ele usou.",
+    dynamicOutputs: "routes",
+    outputs: [],
+    fields: [
+      {
+        key: "routes",
+        label: "Se o cliente falar…",
+        type: "routes",
+        required: true,
+        help: "Cada caminho tem as palavras que o ativam. Vale o primeiro caminho, de cima para baixo, que tiver uma palavra na mensagem.",
+        default: [
+          { id: "r1", label: "Preço", keywords: ["preço", "valor", "quanto custa"] },
+          { id: "r2", label: "Entrega", keywords: ["entrega", "frete", "prazo"] },
+        ],
+      },
+      { key: "replyTimeoutHours", label: "Esperar a resposta por (horas)", type: "number", default: 24, min: 1, max: 720, help: "Sem resposta nesse prazo, segue por \"Sem resposta\"." },
+    ],
+  },
+  {
     type: "control.split",
     category: "control",
     label: "Divisão de caminhos",
@@ -522,6 +545,15 @@ export function outputsFor(type: string, config: Record<string, unknown>): Outpu
     const raw = valueOf("paths");
     const paths = Array.isArray(raw) ? (raw as { id?: string; label?: string }[]) : [];
     return paths.filter((p) => typeof p?.id === "string").map((p) => ({ id: p.id!, label: p.label || p.id! }));
+  }
+  if (def.dynamicOutputs === "routes") {
+    const raw = valueOf("routes");
+    const routes = Array.isArray(raw) ? (raw as { id?: string; label?: string }[]) : [];
+    return [
+      ...routes.filter((r) => typeof r?.id === "string").map((r) => ({ id: r.id!, label: r.label?.trim() || "Caminho sem nome" })),
+      { id: "other", label: "Outra mensagem" },
+      { id: "no_reply", label: "Sem resposta" },
+    ];
   }
   if (def.dynamicOutputs === "intents") {
     const raw = valueOf("intents");

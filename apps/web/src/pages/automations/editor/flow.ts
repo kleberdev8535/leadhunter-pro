@@ -30,6 +30,8 @@ export interface EditorCtx {
   options: EditorOptions | undefined;
   issues: Map<string, GraphIssue[]>;
   runState: Map<string, RunNodeState>;
+  /** Há uma execução em destaque no canvas (módulos fora do caminho ficam apagados). */
+  runOn: boolean;
   /** Número de cada nó (ordem de criação), mostrado no cabeçalho. */
   order: Map<string, number>;
   selfId: string;
@@ -41,6 +43,7 @@ export const EditorContext = createContext<EditorCtx>({
   options: undefined,
   issues: new Map(),
   runState: new Map(),
+  runOn: false,
   order: new Map(),
   selfId: "",
   actions: { removeEdge: noop, setConfig: noop, setLabel: noop, duplicate: noop, remove: noop, openDetails: noop, mediaUploaded: noop },
@@ -138,6 +141,8 @@ export function summarize(def: ModuleDef, config: Record<string, unknown>, optio
         return `${(v as unknown[]).length} materiais`;
       case "customField":
         return options?.customFields.find((c) => c.key === v)?.label ?? String(v);
+      case "routes":
+        return (v as { label?: string }[]).map((r) => r.label?.trim() || "caminho").join(" · ");
       case "paths":
         return (v as { label: string; weight: number }[]).map((p) => `${p.label} ${p.weight}%`).join(" · ");
       case "number":

@@ -248,6 +248,42 @@ describe("automações: motor de execução", () => {
     expect(labels).toContain("Cliente respondeu durante a espera — espera interrompida");
   });
 
+  it("caminhos por palavra-chave: espera a resposta e segue pelo caminho da palavra que o cliente usou", async () => {
+    const { token, organizationId } = await setup();
+    await createActive(token, "Dúvidas", {
+      nodes: [
+        node("t", "trigger.lead_created"),
+        node("m1", "message.text", { text: "Oi! Qual sua dúvida?" }),
+        node("r", "control.reply_router", {
+          routes: [
+            { id: "r1", label: "Preço", keywords: ["preço", "valor"] },
+            { id: "r2", label: "Entrega", keywords: ["entrega", "frete"] },
+          ],
+          replyTimeoutHours: 24,
+        }),
+        node("p", "message.text", { text: "O valor é R$ 99." }),
+        node("d", "message.text", { text: "Entregamos em 3 dias." }),
+        node("o", "message.text", { text: "Não entendi, pode repetir?" }),
+      ],
+      edges: [edge("t", "m1"), edge("m1", "r"), edge("r", "p", "r1"), edge("r", "d", "r2"), edge("r", "o", "other")],
+    });
+    const lead = await newLead(token);
+    await flush();
+    expect(sentText.map((s) => s.body)).toEqual(["Oi! Qual sua dúvida?"]);
+    let run = await runOf(lead.id);
+    expect(run.status).toBe("WAITING");
+    expect(run.waitingFor).toBe("REPLY");
+
+    // "Preco" sem acento e com maiúscula também vale.
+    await reply(organizationId, lead.phoneE164, "Quero saber o PRECO");
+    await flush(["REPLY"]);
+    expect(sentText.map((s) => s.body)).toEqual(["Oi! Qual sua dúvida?", "O valor é R$ 99."]);
+    run = await runOf(lead.id);
+    expect(run.status).toBe("COMPLETED");
+    const labels = (await prisma.automationStep.findMany({ where: { runId: run.id } })).map((s) => s.label);
+    expect(labels).toContain('Cliente falou "preco": caminho Preço');
+  });
+
   it("condição e divisão de caminhos seguem a ramificação certa", async () => {
     const { token } = await setup();
     const vip = await api().post("/api/crm/tags").set(auth(token)).send({ name: "VIP", color: "#ff0000" }).expect(201);

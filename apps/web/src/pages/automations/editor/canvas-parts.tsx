@@ -1,17 +1,18 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, type EdgeProps, type NodeProps } from "@xyflow/react";
-import { AlertCircle, AlertTriangle, ChevronDown, Copy, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, Check, ChevronDown, Clock, Copy, Loader2, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { iconFor, moduleColor } from "../module-ui";
 import { outputsFor, type FieldDef } from "../types";
 import { FieldInput } from "./fields";
 import { fieldVisible, NODE_WIDTH, useEditor, valueOf, type ModuleNode } from "./flow";
 
-const RUN_RING = {
-  done: "ring-2 ring-emerald-400/70",
-  current: "ring-4 ring-sky-400/60 animate-pulse",
-  waiting: "ring-4 ring-amber-400/60",
-  failed: "ring-4 ring-red-500/70",
+/** Aparência do nó durante uma execução em destaque (animações em index.css). */
+const RUN_LOOK = {
+  done: { card: "flow-run-done", chip: "bg-emerald-500 text-white", label: "Concluído", Icon: Check },
+  current: { card: "flow-run-current", chip: "bg-sky-500 text-white", label: "Executando", Icon: Loader2 },
+  waiting: { card: "flow-run-waiting", chip: "bg-amber-500 text-black", label: "Aguardando o cliente", Icon: Clock },
+  failed: { card: "flow-run-failed", chip: "bg-red-500 text-white", label: "Erro", Icon: AlertCircle },
 } as const;
 
 /** Campos mostrados direto no nó; o resto fica em "Mais opções". */
@@ -24,7 +25,7 @@ const handleCls = "!size-3 !border-2 !border-[#1b1b1b]";
 
 /** Nó do fluxo: cabeçalho colorido, configuração editável no próprio card e uma alça por saída. */
 export const ModuleNodeCard = memo(function ModuleNodeCard({ id, data, selected }: NodeProps<ModuleNode>) {
-  const { modules, options, issues, runState, order, selfId, actions } = useEditor();
+  const { modules, options, issues, runState, runOn, order, selfId, actions } = useEditor();
   const [more, setMore] = useState(false);
   const def = modules.get(data.moduleType);
   const category = def?.category ?? "control";
@@ -64,7 +65,17 @@ export const ModuleNodeCard = memo(function ModuleNodeCard({ id, data, selected 
   };
 
   return (
-    <div className="group relative" style={{ width: NODE_WIDTH }}>
+    <div className={cn("group relative transition-opacity duration-500", runOn && !run && "opacity-45")} style={{ width: NODE_WIDTH }}>
+      {/* Estado na execução em destaque */}
+      {run && (
+        <span key={run} className={cn("flow-run-chip absolute -top-7 left-1 flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold shadow-lg shadow-black/40", RUN_LOOK[run].chip)}>
+          {(() => {
+            const I = RUN_LOOK[run].Icon;
+            return <I className={cn("size-3", run === "current" && "animate-spin")} strokeWidth={3} />;
+          })()}
+          {RUN_LOOK[run].label}
+        </span>
+      )}
       {/* Ações rápidas acima do card */}
       <div className={cn("nodrag absolute -top-8 right-1 flex items-center gap-1 transition-opacity", selected ? "opacity-100" : "opacity-0 group-hover:opacity-100")}>
         {!isTrigger && (
@@ -84,7 +95,7 @@ export const ModuleNodeCard = memo(function ModuleNodeCard({ id, data, selected 
         className={cn(
           "rounded-xl border bg-[#262626] shadow-lg shadow-black/40 transition-[box-shadow,border-color]",
           selected ? "border-white/70 shadow-black/60" : errors.length ? "border-red-500/70" : "border-[#3a3a3a]",
-          run && RUN_RING[run],
+          run && RUN_LOOK[run].card,
         )}
       >
         {/* Cabeçalho: área para arrastar o nó */}
@@ -143,7 +154,7 @@ export const ModuleNodeCard = memo(function ModuleNodeCard({ id, data, selected 
  * Ligação entre dois módulos. Ao passar o mouse na linha (ou com ela selecionada) aparece
  * o botão "Remover ligação" no meio dela; um pequeno atraso deixa levar o mouse até o botão.
  */
-export function DeletableEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, selected }: EdgeProps) {
+export function DeletableEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, selected, data }: EdgeProps) {
   const { actions } = useEditor();
   const [hover, setHover] = useState(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -158,10 +169,21 @@ export function DeletableEdge({ id, sourceX, sourceY, targetX, targetY, sourcePo
   };
   useEffect(() => () => void (hideTimer.current && clearTimeout(hideTimer.current)), []);
   const active = hover || selected;
+  const runLook = (data as { run?: "done" | "active" } | undefined)?.run;
+  const base = runLook === "active" ? "#38bdf8" : runLook === "done" ? "#34d399" : active ? "#ffffff" : "#8f8f8f";
   return (
     <>
       <g onMouseEnter={show} onMouseLeave={hide}>
-        <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={24} style={{ stroke: active ? "#ffffff" : "#8f8f8f", strokeWidth: active ? 3 : 2.5, ...style }} />
+        <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={24} style={{ stroke: base, strokeWidth: runLook || active ? 3 : 2.5, ...style }} />
+        {runLook && (
+          <>
+            {/* Fluxo correndo pela linha e uma "bolinha" de luz indo até o próximo módulo */}
+            <path d={path} fill="none" className={runLook === "active" ? "flow-edge-dash flow-edge-dash-fast" : "flow-edge-dash"} stroke={runLook === "active" ? "#e0f2fe" : "#d1fae5"} strokeWidth={2} pointerEvents="none" />
+            <circle r={runLook === "active" ? 6 : 4} fill={runLook === "active" ? "#7dd3fc" : "#6ee7b7"} className="flow-edge-dot" pointerEvents="none">
+              <animateMotion dur={runLook === "active" ? "1.1s" : "2.4s"} repeatCount="indefinite" path={path} />
+            </circle>
+          </>
+        )}
       </g>
       {active && (
         <EdgeLabelRenderer>

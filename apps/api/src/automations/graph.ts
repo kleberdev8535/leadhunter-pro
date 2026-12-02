@@ -105,6 +105,14 @@ export async function validateGraph(organizationId: string, g: FlowGraph, selfAu
       if (f.type === "messageList" && (!Array.isArray(v) || v.filter((s) => typeof s === "string" && s.trim()).length === 0)) {
         issues.push({ nodeId: n.id, severity: "error", message: `"${label}": escreva ao menos uma versão da mensagem.` });
       }
+      if (f.type === "routes") {
+        const routes = Array.isArray(v) ? (v as { label?: string; keywords?: unknown }[]) : [];
+        if (!routes.length) issues.push({ nodeId: n.id, severity: "error", message: `"${label}": crie pelo menos um caminho.` });
+        routes.forEach((r, i) => {
+          const words = Array.isArray(r.keywords) ? r.keywords.filter((k) => typeof k === "string" && k.trim()) : [];
+          if (!words.length) issues.push({ nodeId: n.id, severity: "error", message: `"${label}": o caminho "${r.label?.trim() || i + 1}" precisa de pelo menos uma palavra.` });
+        });
+      }
       if (f.type === "paths") {
         const paths = Array.isArray(v) ? (v as { id?: string; weight?: number }[]) : [];
         if (paths.length < 2) issues.push({ nodeId: n.id, severity: "error", message: `"${label}": crie pelo menos dois caminhos.` });
@@ -132,7 +140,7 @@ export async function validateGraph(organizationId: string, g: FlowGraph, selfAu
       const links = outgoing.filter((e) => (e.sourceHandle ?? "out") === o.id);
       if (links.length > 1) issues.push({ nodeId: n.id, severity: "error", message: `"${label}": a saída "${o.label}" tem mais de uma conexão. Use "Divisão de caminhos" para ramificar.` });
     }
-    if (def.category === "control" && ["control.condition", "control.wait_reply", "control.replied", "control.keywords"].includes(n.type)) {
+    if (def.category === "control" && ["control.condition", "control.wait_reply", "control.replied", "control.keywords", "control.reply_router"].includes(n.type)) {
       if (outgoing.length === 0) issues.push({ nodeId: n.id, severity: "error", message: `"${label}": conecte pelo menos um dos caminhos.` });
     }
     if (def.category !== "trigger" && !g.edges.some((e) => e.target === n.id)) {
