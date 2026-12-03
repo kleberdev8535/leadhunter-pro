@@ -19,8 +19,14 @@ interface Live {
   qr: string | null;
   everOpened: boolean;
   reconnects: number;
+  /** Vezes em que outra conexão assumiu a sessão neste processo (não zera ao conectar: limita disputas). */
+  replaced?: number;
   timer?: NodeJS.Timeout;
 }
+
+/** Espera antes de retomar a sessão depois de outra conexão assumi-la (numa publicação, o servidor antigo já saiu). */
+const REPLACED_RETRY_MS = Number(process.env.WHATSAPP_REPLACED_RETRY_MS ?? 90_000);
+const MAX_REPLACED_RETRIES = 3;
 
 let factory: ProviderFactory = (id, events) => new BaileysProvider(id, events);
 /** Testes trocam o provedor real por um falso. */
@@ -89,8 +95,20 @@ async function handleClose(organizationId: string, entry: Live, loggedOut: boole
   // Reconectar faria os dois se derrubarem sem parar e pode estragar as chaves de criptografia
   // (mensagens chegam e não podem ser lidas). Este processo sai e deixa o outro com a sessão.
   if (reason.includes("connectionReplaced")) {
-    live.delete(organizationId);
-    await log(organizationId, connectionId, "warn", "A sessão do WhatsApp foi aberta em outro servidor. Esta instância saiu para não disputar a conexão.");
+    const replaced = (entry.replaced ?? 0) + 1;
+    if (replaced > MAX_REPLACED_RETRIES) {
+      live.delete(organizationId);
+      await log(organizationId, connectionId, "error", "A sessão do WhatsApp continua sendo aberta em outro servidor. Esta instância parou: verifique se há outro servidor usando a mesma conta.");
+      return;
+    }
+    await log(organizationId, connectionId, "warn", `A sessão do WhatsApp foi aberta em outro servidor. Esta instância aguarda ${Math.round(REPLACED_RETRY_MS / 1000)}s antes de tentar retomar, sem disputar a conexão.`);
+    entry.timer = setTimeout(() => {
+      if (live.get(organizationId) !== entry) return; // desconectado ou reiniciado nesse meio-tempo
+      const next = start(organizationId, connectionId);
+      next.everOpened = entry.everOpened;
+      next.replaced = replaced;
+      void next.provider.start().catch((err: Error) => handleClose(organizationId, next, false, err.message));
+    }, REPLACED_RETRY_MS);
     return;
   }
   const paired = entry.everOpened || (await isRegistered(connectionId));
