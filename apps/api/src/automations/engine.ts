@@ -71,7 +71,8 @@ export async function startRun(input: StartInput): Promise<StartResult> {
     if (before) return { started: false, reason: "O lead já passou por esta automação" };
   }
 
-  const context: RunContext = { steps: 0, ...(input.triggerMessageAt ? { handledInboundAt: new Date(input.triggerMessageAt.getTime() - 1).toISOString() } : {}) };
+  const at = input.triggerMessageAt?.toISOString();
+  const context: RunContext = { steps: 0, ...(at ? { handledInboundAt: at, triggerInboundAt: at } : {}) };
   const first = nextNode(graph, trigger.id, "out");
 
   let replaced: string | null = null;

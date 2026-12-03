@@ -9,6 +9,12 @@ export interface RunContext {
   steps?: number;
   /** Instante da última resposta já tratada por algum módulo. Respostas mais novas estão "pendentes". */
   handledInboundAt?: string;
+  /**
+   * Instante da mensagem que disparou o gatilho. Ela só conta como resposta enquanto a automação
+   * não mandou nada (ex.: agente de IA logo após o gatilho responde o que o cliente perguntou).
+   * Depois da primeira mensagem enviada, quem espera resposta espera uma mensagem nova.
+   */
+  triggerInboundAt?: string;
   /** Última mensagem enviada pela automação. */
   lastOutboundAt?: string;
   intent?: string;
@@ -52,7 +58,9 @@ export interface NodeHandler {
 
 /** Respostas do contato ainda não tratadas por nenhum módulo desta execução. */
 export async function pendingInbound(run: AutomationRun, ctx: RunContext): Promise<InboundMessage[]> {
-  const since = ctx.handledInboundAt ? new Date(ctx.handledInboundAt) : run.startedAt;
+  const since = ctx.triggerInboundAt && !ctx.lastOutboundAt
+    ? new Date(new Date(ctx.triggerInboundAt).getTime() - 1)
+    : ctx.handledInboundAt ? new Date(ctx.handledInboundAt) : run.startedAt;
   return prisma.whatsAppMessage.findMany({
     where: { organizationId: run.organizationId, direction: "INBOUND", conversation: { leadId: run.leadId }, createdAt: { gt: since } },
     orderBy: { createdAt: "asc" },
@@ -63,7 +71,10 @@ export async function pendingInbound(run: AutomationRun, ctx: RunContext): Promi
 
 export function markHandled(ctx: RunContext, messages: InboundMessage[]) {
   const last = messages.at(-1);
-  if (last) ctx.handledInboundAt = last.createdAt.toISOString();
+  if (last) {
+    ctx.handledInboundAt = last.createdAt.toISOString();
+    delete ctx.triggerInboundAt;
+  }
 }
 
 /** Última resposta do contato (tratada ou não) desde o início da execução. */

@@ -284,6 +284,51 @@ describe("automações: motor de execução", () => {
     expect(labels).toContain('Cliente falou "preco": caminho Preço');
   });
 
+  it("a mensagem que disparou o gatilho não conta como resposta depois que a automação falou", async () => {
+    const { token, organizationId } = await setup();
+    await createActive(token, "Anúncio", {
+      nodes: [
+        node("t", "trigger.message_received", { keywords: ["vim pelo anuncio"], match: "contains" }),
+        node("m1", "message.text", { text: "Oi! O que mais te incomoda? 1 ou 2" }),
+        node("r", "control.reply_router", { routes: [{ id: "r1", label: "Um", keywords: ["1"] }], replyTimeoutHours: 24 }),
+        node("um", "message.text", { text: "Caminho um" }),
+        node("o", "message.text", { text: "Outra coisa" }),
+      ],
+      edges: [edge("t", "m1"), edge("m1", "r"), edge("r", "um", "r1"), edge("r", "o", "other")],
+    });
+    const lead = await newLead(token);
+    await reply(organizationId, lead.phoneE164, "Vim pelo anuncio");
+    await flush();
+    // Esperou: não usou "Vim pelo anuncio" como resposta à pergunta.
+    expect(sentText.map((s) => s.body)).toEqual(["Oi! O que mais te incomoda? 1 ou 2"]);
+    let run = await runOf(lead.id);
+    expect(run.status).toBe("WAITING");
+    expect(run.waitingFor).toBe("REPLY");
+
+    await reply(organizationId, lead.phoneE164, "1");
+    await flush(["REPLY"]);
+    expect(sentText.map((s) => s.body)).toEqual(["Oi! O que mais te incomoda? 1 ou 2", "Caminho um"]);
+    run = await runOf(lead.id);
+    expect(run.status).toBe("COMPLETED");
+  });
+
+  it("caminhos logo após o gatilho leem a própria mensagem que disparou", async () => {
+    const { token, organizationId } = await setup();
+    await createActive(token, "Direto", {
+      nodes: [
+        node("t", "trigger.message_received", { keywords: [], match: "contains" }),
+        node("r", "control.reply_router", { routes: [{ id: "r1", label: "Preço", keywords: ["preco"] }], replyTimeoutHours: 24 }),
+        node("p", "message.text", { text: "Custa R$ 99" }),
+        node("o", "message.text", { text: "Outra coisa" }),
+      ],
+      edges: [edge("t", "r"), edge("r", "p", "r1"), edge("r", "o", "other")],
+    });
+    const lead = await newLead(token);
+    await reply(organizationId, lead.phoneE164, "Qual o preço?");
+    await flush();
+    expect(sentText.map((s) => s.body)).toEqual(["Custa R$ 99"]);
+  });
+
   it("condição e divisão de caminhos seguem a ramificação certa", async () => {
     const { token } = await setup();
     const vip = await api().post("/api/crm/tags").set(auth(token)).send({ name: "VIP", color: "#ff0000" }).expect(201);
