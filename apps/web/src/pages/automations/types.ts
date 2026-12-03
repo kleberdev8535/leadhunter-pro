@@ -240,7 +240,9 @@ export function useCatalog() {
   return useQuery({
     queryKey: ["automations", "catalog"],
     queryFn: () => api<{ modules: ModuleDef[] }>("/api/automations/catalog"),
-    staleTime: Infinity,
+    // Recarrega de tempos em tempos: módulos novos aparecem após uma publicação sem precisar recarregar a página.
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: true,
     select: (d) => ({ modules: d.modules, map: new Map(d.modules.map((m) => [m.type, m])) }),
   });
 }

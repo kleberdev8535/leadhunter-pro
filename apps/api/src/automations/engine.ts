@@ -66,7 +66,8 @@ export async function startRun(input: StartInput): Promise<StartResult> {
     return { started: false, reason: "Este evento já iniciou esta automação" };
   }
   if (!settings.allowReentry && !input.isTest) {
-    const before = await prisma.automationRun.findFirst({ where: { automationId: input.automationId, leadId: input.leadId, isTest: false }, select: { id: true } });
+    // Execução cancelada à mão não conta: cancelar não deve bloquear o contato para sempre.
+    const before = await prisma.automationRun.findFirst({ where: { automationId: input.automationId, leadId: input.leadId, isTest: false, NOT: { status: "CANCELLED", outcome: "cancelled" } }, select: { id: true } });
     if (before) return { started: false, reason: "O lead já passou por esta automação" };
   }
 
