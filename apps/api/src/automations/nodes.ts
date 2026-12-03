@@ -16,6 +16,7 @@ import {
   cfgNumber,
   cfgString,
   lastInbound,
+  listenFromLastOutbound,
   markHandled,
   normalize,
   pendingInbound,
@@ -243,6 +244,7 @@ const wait: NodeHandler = {
 
 const waitReply: NodeHandler = {
   async execute(ec) {
+    listenFromLastOutbound(ec.ctx);
     const ms = cfgNumber(ec.cfg, "amount", 2) * (UNIT_MS[cfgString(ec.cfg, "unit", "hours")] ?? UNIT_MS.hours!);
     const until = new Date(Date.now() + ms);
     return { type: "wait", waitingFor: "REPLY", until, output: { until: until.toISOString() }, label: "Aguardando resposta do cliente", acceptsReply: true };
@@ -289,7 +291,8 @@ function pickRoute(cfg: Record<string, unknown>, text: string) {
 
 const replyRouter: NodeHandler = {
   async execute(ec) {
-    // O cliente pode ter respondido antes de a execução chegar aqui (ex.: enquanto o áudio saía).
+    // Vale o que o cliente escreveu depois da última mensagem da automação (mesmo que antes de chegar aqui).
+    listenFromLastOutbound(ec.ctx);
     const pending = await pendingInbound(ec.run, ec.ctx);
     if (pending.length) return replyRouter.onReply!(ec, pending);
     const until = new Date(Date.now() + cfgNumber(ec.cfg, "replyTimeoutHours", 24) * 3_600_000);

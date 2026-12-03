@@ -312,6 +312,34 @@ describe("automações: motor de execução", () => {
     expect(run.status).toBe("COMPLETED");
   });
 
+  it("esperar resposta ignora o que o cliente escreveu antes da última mensagem da automação", async () => {
+    const { token, organizationId } = await setup();
+    await createActive(token, "Relato", {
+      nodes: [
+        node("t", "trigger.lead_created"),
+        node("m1", "message.text", { text: "Me conta o que acontece" }),
+        node("w", "control.wait", { mode: "duration", amount: 1, unit: "minutes", interruptOnReply: false }),
+        node("m2", "message.text", { text: "Assiste o vídeo e me fala" }),
+        node("r", "control.reply_router", { routes: [{ id: "p", label: "Preço", keywords: ["preco"] }, { id: "g", label: "Gostei", keywords: ["gostei"] }], replyTimeoutHours: 24 }),
+        node("mp", "message.text", { text: "Preço" }),
+        node("mg", "message.text", { text: "Que bom!" }),
+      ],
+      edges: [edge("t", "m1"), edge("m1", "w"), edge("w", "m2", "done"), edge("m2", "r"), edge("r", "mp", "p"), edge("r", "mg", "g")],
+    });
+    const lead = await newLead(token);
+    await flush();
+    // Escreveu durante a espera, antes da 2ª mensagem: não é resposta a ela.
+    await reply(organizationId, lead.phoneE164, "faz tempo, e o preco?");
+    await prisma.automationJob.updateMany({ where: { nodeId: "w", kind: "TIMEOUT", status: "PENDING" }, data: { runAt: new Date(Date.now() - 1000) } });
+    await flush();
+    expect(sentText.map((s) => s.body)).toEqual(["Me conta o que acontece", "Assiste o vídeo e me fala"]);
+    expect((await runOf(lead.id)).status).toBe("WAITING");
+
+    await reply(organizationId, lead.phoneE164, "Gostei");
+    await flush(["REPLY"]);
+    expect(sentText.map((s) => s.body)).toEqual(["Me conta o que acontece", "Assiste o vídeo e me fala", "Que bom!"]);
+  });
+
   it("caminhos logo após o gatilho leem a própria mensagem que disparou", async () => {
     const { token, organizationId } = await setup();
     await createActive(token, "Direto", {

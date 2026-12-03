@@ -77,6 +77,16 @@ export function markHandled(ctx: RunContext, messages: InboundMessage[]) {
   }
 }
 
+/**
+ * Um módulo que começa a esperar resposta responde à última mensagem enviada: o que o cliente
+ * escreveu antes dela (ex.: a 2ª parte de um relato, enquanto o vídeo saía) já não é resposta a ela.
+ */
+export function listenFromLastOutbound(ctx: RunContext) {
+  if (!ctx.lastOutboundAt) return;
+  if (!ctx.handledInboundAt || ctx.handledInboundAt < ctx.lastOutboundAt) ctx.handledInboundAt = ctx.lastOutboundAt;
+  delete ctx.triggerInboundAt;
+}
+
 /** Última resposta do contato (tratada ou não) desde o início da execução. */
 export async function lastInbound(run: AutomationRun) {
   return prisma.whatsAppMessage.findFirst({
