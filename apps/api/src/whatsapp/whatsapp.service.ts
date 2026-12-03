@@ -2,7 +2,7 @@ import QRCode from "qrcode";
 import type { WhatsAppStatus } from "../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
-import { AppError } from "../lib/errors.js";
+import { AppError, badRequest } from "../lib/errors.js";
 import { officeEvents } from "../office/events/office-events.js";
 import { BaileysProvider } from "./baileys/baileys.provider.js";
 import { clearAuthState } from "./baileys/auth-state.js";
@@ -85,6 +85,14 @@ async function handleClose(organizationId: string, entry: Live, loggedOut: boole
     await log(organizationId, connectionId, "warn", "Sessão encerrada pelo celular. Conecte de novo com o QR Code.");
     return setStatus(organizationId, connectionId, "DISCONNECTED", { phoneNumber: null, lastError: null });
   }
+  // Outra conexão assumiu esta sessão (ex.: o servidor novo de uma publicação no Render).
+  // Reconectar faria os dois se derrubarem sem parar e pode estragar as chaves de criptografia
+  // (mensagens chegam e não podem ser lidas). Este processo sai e deixa o outro com a sessão.
+  if (reason.includes("connectionReplaced")) {
+    live.delete(organizationId);
+    await log(organizationId, connectionId, "warn", "A sessão do WhatsApp foi aberta em outro servidor. Esta instância saiu para não disputar a conexão.");
+    return;
+  }
   const paired = entry.everOpened || (await isRegistered(connectionId));
   if (!paired) {
     // QR não foi lido a tempo: não fica gerando QR para sempre.
@@ -117,7 +125,15 @@ async function isRegistered(connectionId: string) {
   return decryptSecret(row.value).includes('"me"');
 }
 
+/** Servidor com RUN_BACKGROUND=false (ex.: ambiente local ligado ao banco de produção) não abre o WhatsApp. */
+function assertCanConnect() {
+  if (process.env.RUN_BACKGROUND === "false") {
+    throw badRequest("Este servidor está com o WhatsApp desligado (RUN_BACKGROUND=false). Conecte pelo site publicado, para não disputar a sessão com a produção.");
+  }
+}
+
 export async function connect(organizationId: string) {
+  assertCanConnect();
   const conn = await connectionFor(organizationId);
   const current = live.get(organizationId);
   if (current) return getStatus(organizationId);
@@ -148,6 +164,7 @@ export async function disconnect(organizationId: string) {
 
 /** Reconectar = fechar a conexão local e abrir de novo com a mesma sessão (sem novo QR, se ainda válida). */
 export async function reconnect(organizationId: string) {
+  assertCanConnect();
   const entry = live.get(organizationId);
   live.delete(organizationId);
   if (entry?.timer) clearTimeout(entry.timer);

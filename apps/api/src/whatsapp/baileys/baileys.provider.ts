@@ -38,6 +38,7 @@ function mediaLabel(m: WaContent) {
 export class BaileysProvider implements WhatsAppProvider {
   private sock: WASocket | null = null;
   private stopped = false;
+  private lastUnreadableLog = 0;
 
   constructor(
     private readonly connectionId: string,
@@ -81,6 +82,14 @@ export class BaileysProvider implements WhatsAppProvider {
         const jid = m.key.remoteJid ?? "";
         // Ignora grupos, status e canais.
         if (jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) continue;
+        // 2 = CIPHERTEXT: a mensagem chegou mas não foi possível descriptografar (chaves da sessão fora de sincronia).
+        if (m.messageStubType === 2 && !m.key.fromMe) {
+          if (Date.now() - this.lastUnreadableLog > 60_000) {
+            this.lastUnreadableLog = Date.now();
+            this.events.onLog("warn", "Chegou uma mensagem que não pôde ser lida (chaves de criptografia da sessão). Se repetir, desconecte e conecte o WhatsApp de novo pelo QR Code.");
+          }
+          continue;
+        }
         const body = textOf(m.message as never) ?? mediaLabel(m.message as never);
         if (!body || !m.key.id) continue;
         const msg = {
