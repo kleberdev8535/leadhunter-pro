@@ -312,6 +312,55 @@ describe("automações: motor de execução", () => {
     expect(run.status).toBe("COMPLETED");
   });
 
+  it("cliente que escreveu é atendido mesmo com o limite diário de prospecção esgotado", async () => {
+    const { token, organizationId } = await setup();
+    await prisma.organizationSettings.update({ where: { organizationId }, data: { dailyMessageLimit: 1 } });
+    await createActive(token, "Anúncio", {
+      nodes: [
+        node("t", "trigger.message_received", { keywords: ["vim pelo anuncio"], match: "contains" }),
+        node("m1", "message.text", { text: "Oi!" }),
+        node("m2", "message.text", { text: "Tudo bem?" }),
+        node("m3", "message.text", { text: "Me conta o que te trouxe aqui" }),
+      ],
+      edges: [edge("t", "m1"), edge("m1", "m2"), edge("m2", "m3")],
+    }, { allowReentry: true });
+    for (const _ of [1, 2]) {
+      const lead = await newLead(token);
+      await reply(organizationId, lead.phoneE164, "Vim pelo anuncio");
+      await flush();
+      expect((await runOf(lead.id)).status).toBe("COMPLETED");
+    }
+    expect(sentText).toHaveLength(6);
+  });
+
+  it("várias mensagens seguidas de um contato novo: um cadastro, uma execução, nada perdido", async () => {
+    const { token, organizationId } = await setup();
+    await createActive(token, "Anúncio", {
+      nodes: [
+        node("t", "trigger.message_received", { keywords: ["vim pelo anuncio"], match: "contains" }),
+        node("m1", "message.text", { text: "Oi! Que bom que você chamou" }),
+        node("r", "control.reply_router", { routes: [{ id: "a", label: "A", keywords: ["firmeza"] }], replyTimeoutHours: 24 }),
+        node("ma", "message.text", { text: "Entendi" }),
+      ],
+      edges: [edge("t", "m1"), edge("m1", "r"), edge("r", "ma", "a")],
+    }, { allowReentry: true });
+    const phone = "+5511966665555";
+    const msg = (body: string) => ({ externalId: randomUUID(), fromE164: phone, chatId: "5511966665555@s.whatsapp.net", body, timestamp: new Date(), pushName: "João" });
+    // Chegam juntas, como no WhatsApp (sem esperar uma terminar).
+    events.onMessage(msg("Oi"));
+    events.onMessage(msg("Vim pelo anuncio"));
+    events.onMessage(msg("Vim pelo anuncio, quero saber mais"));
+    for (let i = 0; i < 100 && (await prisma.whatsAppMessage.count({ where: { organizationId, direction: "INBOUND" } })) < 3; i++) await wait(50);
+    await wait(100);
+    await flush();
+    expect(await prisma.whatsAppMessage.count({ where: { organizationId, direction: "INBOUND" } })).toBe(3);
+    const leads = await prisma.lead.findMany({ where: { organizationId, phoneE164: phone } });
+    expect(leads).toHaveLength(1);
+    expect(await prisma.automationRun.count({ where: { leadId: leads[0]!.id } })).toBe(1);
+    expect(sentText.map((s) => s.body)).toEqual(["Oi! Que bom que você chamou"]);
+    expect((await runOf(leads[0]!.id)).status).toBe("WAITING");
+  });
+
   it("esperar resposta ignora o que o cliente escreveu antes da última mensagem da automação", async () => {
     const { token, organizationId } = await setup();
     await createActive(token, "Relato", {

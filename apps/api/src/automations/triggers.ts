@@ -2,6 +2,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
 import { domainEvents } from "../lib/domain-events.js";
+import { serializeByKey } from "../lib/keyed-queue.js";
 import { normalize } from "./runtime.js";
 import { onHumanMessage, onMessageFailed, routeInbound, startRun } from "./engine.js";
 
@@ -160,7 +161,8 @@ export function registerAutomationTriggers() {
   if (registered) return;
   registered = true;
   domainEvents.on("lead.created", onLeadCreated);
-  domainEvents.on("whatsapp.inbound", onInbound);
+  // Mensagens do mesmo contato, uma de cada vez: a 2ª vê a execução que a 1ª iniciou (e vira resposta a ela).
+  domainEvents.on("whatsapp.inbound", (e) => serializeByKey(`lead:${e.leadId}`, () => onInbound(e)));
   domainEvents.on("lead.stage_changed", onStageChanged);
   domainEvents.on("lead.tag_added", onTagAdded);
   domainEvents.on("lead.owner_assigned", onOwnerAssigned);

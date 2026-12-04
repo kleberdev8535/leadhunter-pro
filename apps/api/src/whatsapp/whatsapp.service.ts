@@ -2,6 +2,7 @@ import QRCode from "qrcode";
 import type { WhatsAppStatus } from "../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
 import { logger } from "../lib/logger.js";
+import { serializeByKey } from "../lib/keyed-queue.js";
 import { AppError, badRequest } from "../lib/errors.js";
 import { officeEvents } from "../office/events/office-events.js";
 import { BaileysProvider } from "./baileys/baileys.provider.js";
@@ -73,7 +74,12 @@ function start(organizationId: string, connectionId: string): Live {
       void setStatus(organizationId, connectionId, "CONNECTED", { phoneNumber: phoneE164, displayName: name ?? null });
     },
     onClose: ({ loggedOut, reason }) => void handleClose(organizationId, entry, loggedOut, reason),
-    onMessage: (msg) => void handleInbound(organizationId, connectionId, msg).catch((err) => logger.error({ err }, "falha ao registrar mensagem recebida")),
+    // Mensagens do mesmo contato em sequência (ex.: "Oi" + "Vim pelo anúncio"), uma de cada vez.
+    // Os 8 últimos dígitos juntam o celular com e sem o nono dígito.
+    onMessage: (msg) =>
+      void serializeByKey(`inbound:${organizationId}:${(msg.fromE164 ?? msg.chatId).slice(-8)}`, () => handleInbound(organizationId, connectionId, msg)).catch((err) =>
+        logger.error({ err }, "falha ao registrar mensagem recebida"),
+      ),
     onOwnMessage: (msg) => void handleOwnMessage(organizationId, connectionId, msg).catch((err) => logger.error({ err }, "falha ao registrar mensagem do celular")),
     onDelivery: (u) => void handleDelivery(organizationId, u).catch(() => undefined),
     onLog: (level, message) => void log(organizationId, connectionId, level, message),

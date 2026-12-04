@@ -15,6 +15,8 @@ export interface TaskQueue {
 
 export class PostgresTaskQueue implements TaskQueue {
   async claimNext(workerId: string): Promise<AgentTask | null> {
+    // "Agora" pelo relógio deste processo, o mesmo que grava runAfter.
+    const nowUtc = new Date().toISOString();
     return prisma.$transaction(async (tx) => {
       // 1) Trava um agente livre (não pausado, sem tarefa rodando) que tenha trabalho pronto.
       //    SKIP LOCKED faz workers concorrentes escolherem agentes diferentes.
@@ -22,7 +24,7 @@ export class PostgresTaskQueue implements TaskQueue {
         SELECT a.id FROM "Agent" a
          WHERE a.paused = false
            AND NOT EXISTS (SELECT 1 FROM "AgentTask" r WHERE r."agentId" = a.id AND r.status = 'RUNNING')
-           AND EXISTS (SELECT 1 FROM "AgentTask" q WHERE q."agentId" = a.id AND q.status = 'QUEUED' AND q."runAfter" <= (now() AT TIME ZONE 'UTC'))
+           AND EXISTS (SELECT 1 FROM "AgentTask" q WHERE q."agentId" = a.id AND q.status = 'QUEUED' AND q."runAfter" <= ${nowUtc}::timestamp)
          ORDER BY (SELECT MIN(q.priority) FROM "AgentTask" q WHERE q."agentId" = a.id AND q.status = 'QUEUED'), a.id
          FOR UPDATE OF a SKIP LOCKED
          LIMIT 1`;
@@ -32,7 +34,7 @@ export class PostgresTaskQueue implements TaskQueue {
       // 2) Pega a tarefa mais prioritária desse agente e marca como RUNNING na mesma transação.
       const rows = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "AgentTask"
-         WHERE "agentId" = ${agentId}::uuid AND status = 'QUEUED' AND "runAfter" <= (now() AT TIME ZONE 'UTC')
+         WHERE "agentId" = ${agentId}::uuid AND status = 'QUEUED' AND "runAfter" <= ${nowUtc}::timestamp
          ORDER BY priority ASC, "createdAt" ASC
          FOR UPDATE SKIP LOCKED
          LIMIT 1`;

@@ -214,7 +214,7 @@ export function ProspectingSection() {
             </div>
             <div>
               <p className="mb-1 text-sm font-medium">WhatsApp — proteção de volume</p>
-              <p className="mb-3 text-xs text-muted">Valores baixos protegem o número contra bloqueio. Recomendado: até 40/dia e 90s ou mais entre envios.</p>
+              <p className="mb-3 text-xs text-muted">Vale para a prospecção (contatos que ainda não escreveram para você). Valores baixos protegem o número contra bloqueio. Recomendado: até 40/dia e 90s ou mais entre envios. Quem escreveu para você (ex.: veio de um anúncio) é sempre respondido.</p>
               <div className="grid max-w-2xl gap-4 sm:grid-cols-3">
                 <Field label="Mensagens por dia" htmlFor="wl"><Input id="wl" type="number" min={1} max={500} value={form.dailyMessageLimit} onChange={(e) => setForm({ ...form, dailyMessageLimit: Number(e.target.value) })} /></Field>
                 <Field label="Intervalo mínimo (s)" htmlFor="wi"><Input id="wi" type="number" min={15} max={3600} value={form.messageIntervalSec} onChange={(e) => setForm({ ...form, messageIntervalSec: Number(e.target.value) })} /></Field>

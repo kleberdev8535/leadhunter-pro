@@ -74,18 +74,22 @@ export async function queueMessage(organizationId: string, userId: string | null
   }
 
   const cfg = await settings(organizationId);
-  const today = await prisma.whatsAppMessage.count({
-    where: { organizationId, direction: "OUTBOUND", status: { in: ["QUEUED", "SENT", "DELIVERED", "READ"] }, createdAt: { gte: startOfLocalDay() } },
-  });
-  if (today >= cfg.dailyMessageLimit) {
-    throw new AppError(429, "DAILY_LIMIT", `Limite diário de ${cfg.dailyMessageLimit} mensagens atingido. Ajuste em Configurações → Prospecção.`);
-  }
-
   const conversation = await prisma.whatsAppConversation.upsert({
     where: { connectionId_contactPhone: { connectionId: conn.id, contactPhone: lead.phoneE164 } },
     create: { organizationId, connectionId: conn.id, contactPhone: lead.phoneE164, leadId: lead.id },
     update: { leadId: lead.id },
   });
+
+  // O limite diário vale para prospecção: responder quem já escreveu para a empresa não é barrado.
+  const hasReplied = !!conversation.lastInboundAt || (await prisma.whatsAppMessage.count({ where: { conversationId: conversation.id, direction: "INBOUND" } })) > 0;
+  if (!hasReplied) {
+    const today = await prisma.whatsAppMessage.count({
+      where: { organizationId, direction: "OUTBOUND", status: { in: ["QUEUED", "SENT", "DELIVERED", "READ"] }, createdAt: { gte: startOfLocalDay() } },
+    });
+    if (today >= cfg.dailyMessageLimit) {
+      throw new AppError(429, "DAILY_LIMIT", `Limite diário de ${cfg.dailyMessageLimit} mensagens de prospecção atingido. Ajuste em Configurações → Prospecção.`);
+    }
+  }
   if (conversation.sequencePaused) {
     throw new AppError(409, "SEQUENCE_PAUSED", "As mensagens para este contato estão interrompidas. Retome a conversa para enviar.");
   }
@@ -242,7 +246,15 @@ export async function handleInbound(organizationId: string, connectionId: string
   const phone = conversation?.contactPhone ?? lead?.phoneE164 ?? msg.fromE164;
   if (!conversation && !lead) return;
   const isFirst = !conversation?.lastInboundAt && (!conversation || (await prisma.whatsAppMessage.count({ where: { conversationId: conversation.id, direction: "INBOUND" } })) === 0);
-  conversation ??= await prisma.whatsAppConversation.create({ data: { organizationId, connectionId, contactPhone: phone, leadId: lead?.id } });
+  if (!conversation) {
+    try {
+      conversation = await prisma.whatsAppConversation.create({ data: { organizationId, connectionId, contactPhone: phone, leadId: lead?.id } });
+    } catch (err) {
+      // Outra mensagem do mesmo contato abriu a conversa no mesmo instante: usa aquela.
+      if ((err as { code?: string }).code !== "P2002") throw err;
+      conversation = await prisma.whatsAppConversation.findUniqueOrThrow({ where: { connectionId_contactPhone: { connectionId, contactPhone: phone } } });
+    }
+  }
 
   let message;
   try {

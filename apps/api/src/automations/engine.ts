@@ -151,11 +151,14 @@ class SkipStart extends Error {}
 async function claimJob(): Promise<AutomationJob | null> {
   return prisma.$transaction(async (tx) => {
     // Um job por execução por vez; automações pausadas congelam (exceto testes).
+    // "Agora" vem deste processo, o mesmo relógio que gravou runAt: com o relógio do banco alguns ms
+    // atrás, um job recém-criado ficaria invisível até a próxima volta.
+    const nowUtc = new Date().toISOString();
     const rows = await tx.$queryRaw<{ id: string }[]>`
       SELECT j.id FROM "AutomationJob" j
         JOIN "AutomationRun" r ON r.id = j."runId"
         JOIN "Automation" a ON a.id = r."automationId"
-       WHERE j.status = 'PENDING' AND j."runAt" <= (now() AT TIME ZONE 'UTC')
+       WHERE j.status = 'PENDING' AND j."runAt" <= ${nowUtc}::timestamp
          AND (a.status <> 'PAUSED' OR r."isTest" = true)
          AND NOT EXISTS (SELECT 1 FROM "AutomationJob" x WHERE x."runId" = j."runId" AND x.status = 'RUNNING')
        ORDER BY j."runAt" ASC

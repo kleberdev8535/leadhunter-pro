@@ -58,13 +58,6 @@ export async function queueAutomationMessage(
     const allowed = fitWindow(new Date(), businessWindow(cfg));
     if (allowed.getTime() > Date.now() + 1000) throw new DeferError("Fora do horário comercial: a mensagem sai no início da próxima janela.", allowed);
   }
-  const today = await prisma.whatsAppMessage.count({
-    where: { organizationId, direction: "OUTBOUND", status: { in: ["QUEUED", "SENT", "DELIVERED", "READ"] }, createdAt: { gte: startOfLocalDay() } },
-  });
-  if (today >= cfg.dailyMessageLimit) {
-    throw new DeferError(`Limite diário de ${cfg.dailyMessageLimit} mensagens atingido: continua amanhã.`, fitWindow(startOfNextLocalDay(), settings.respectBusinessHours ? businessWindow(cfg) : {}));
-  }
-
   const conversation = await prisma.whatsAppConversation.upsert({
     where: { connectionId_contactPhone: { connectionId: conn.id, contactPhone: lead.phoneE164 } },
     create: { organizationId, connectionId: conn.id, contactPhone: lead.phoneE164, leadId: lead.id },
@@ -77,6 +70,17 @@ export async function queueAutomationMessage(
 
   // Contatos seguidos sem resposta (mensagens próximas contam como um só contato).
   const lastInbound = await prisma.whatsAppMessage.findFirst({ where: { conversationId: conversation.id, direction: "INBOUND" }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+
+  // O limite diário protege a prospecção (quem nunca escreveu). Quem falou com a empresa (ex.: veio
+  // de um anúncio) é sempre atendido: barrar no meio da conversa deixaria o cliente sem resposta.
+  if (!lastInbound) {
+    const today = await prisma.whatsAppMessage.count({
+      where: { organizationId, direction: "OUTBOUND", status: { in: ["QUEUED", "SENT", "DELIVERED", "READ"] }, createdAt: { gte: startOfLocalDay() } },
+    });
+    if (today >= cfg.dailyMessageLimit) {
+      throw new DeferError(`Limite diário de ${cfg.dailyMessageLimit} mensagens de prospecção atingido: continua amanhã.`, fitWindow(startOfNextLocalDay(), settings.respectBusinessHours ? businessWindow(cfg) : {}));
+    }
+  }
   const unanswered = await prisma.whatsAppMessage.findMany({
     where: { conversationId: conversation.id, direction: "OUTBOUND", status: { notIn: ["FAILED", "DRAFT"] }, createdAt: { gt: lastInbound?.createdAt ?? new Date(0) } },
     orderBy: { createdAt: "asc" },
