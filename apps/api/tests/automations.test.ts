@@ -361,6 +361,67 @@ describe("automações: motor de execução", () => {
     expect((await runOf(leads[0]!.id)).status).toBe("WAITING");
   });
 
+  it("contato com lead excluído do CRM que volta a escrever é recadastrado e atendido", async () => {
+    const { token, organizationId } = await setup();
+    await createActive(token, "Anúncio", {
+      nodes: [node("t", "trigger.message_received", { keywords: ["vim pelo anuncio"], match: "contains" }), node("m1", "message.text", { text: "Oi de novo!" })],
+      edges: [edge("t", "m1")],
+    }, { allowReentry: true });
+    const lead = await newLead(token);
+    await reply(organizationId, lead.phoneE164, "Vim pelo anuncio");
+    await flush();
+    await prisma.lead.delete({ where: { id: lead.id } });
+    expect(await prisma.whatsAppConversation.count({ where: { organizationId, leadId: null } })).toBe(1);
+
+    await reply(organizationId, lead.phoneE164, "Vim pelo anuncio");
+    await flush();
+    const again = await prisma.lead.findFirstOrThrow({ where: { organizationId, phoneE164: lead.phoneE164, deletedAt: null } });
+    expect((await prisma.whatsAppConversation.findFirstOrThrow({ where: { organizationId } })).leadId).toBe(again.id);
+    expect(sentText.map((s) => s.body)).toEqual(["Oi de novo!", "Oi de novo!"]);
+  });
+
+  it("venda ganha: a automação de rastreio assume, espera o código e manda para o cliente", async () => {
+    const { token, organizationId, stage } = await setup();
+    await prisma.customFieldDefinition.create({ data: { organizationId, key: "codigo_rastreio", label: "Código de rastreio", type: "TEXT" } });
+    await createActive(token, "Vendas", {
+      nodes: [
+        node("t", "trigger.lead_created"),
+        node("m1", "message.text", { text: "Aqui está o link" }),
+        node("r", "control.reply_router", { routes: [{ id: "feito", label: "Fez o pedido", keywords: ["fiz o pedido"] }], replyTimeoutHours: 3 }),
+        node("ok", "message.text", { text: "Pedido registrado!" }),
+        node("won", "crm.stage", { stageId: stage("won") }),
+      ],
+      edges: [edge("t", "m1"), edge("m1", "r"), edge("r", "ok", "feito"), edge("ok", "won")],
+    });
+    await createActive(token, "Rastreio", {
+      nodes: [
+        node("t", "trigger.stage_changed", { stageId: stage("won") }),
+        node("m1", "message.text", { text: "Pedido confirmado! Já te mando o rastreio." }),
+        node("c", "control.condition", { subject: "custom_field", fieldKey: "codigo_rastreio", operator: "neq", value: "" }),
+        node("w", "control.wait", { mode: "duration", amount: 2, unit: "hours", interruptOnReply: false }),
+        node("code", "message.text", { text: "Seu código: {{campo.codigo_rastreio}}" }),
+      ],
+      edges: [edge("t", "m1"), edge("m1", "c"), edge("c", "code", "true"), edge("c", "w", "false"), edge("w", "c", "done")],
+    }, { whenLeadBusy: "replace", stopOnHumanReply: false, allowReentry: true });
+
+    const lead = await newLead(token);
+    await flush();
+    await reply(organizationId, lead.phoneE164, "Pronto, fiz o pedido");
+    await flush(["REPLY"]);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: lead.id } })).stageId).toBe(stage("won"));
+    const runs = await prisma.automationRun.findMany({ where: { leadId: lead.id }, orderBy: { startedAt: "asc" }, include: { automation: { select: { name: true } } } });
+    expect(runs.map((r) => [r.automation.name, r.status])).toEqual([["Vendas", runs[0]!.status === "COMPLETED" ? "COMPLETED" : "CANCELLED"], ["Rastreio", "WAITING"]]);
+    expect(sentText.map((s) => s.body)).toEqual(["Aqui está o link", "Pedido registrado!", "Pedido confirmado! Já te mando o rastreio."]);
+
+    // Sem código ainda: continua esperando.
+    await flush(["TIMEOUT"]);
+    expect(sentText).toHaveLength(3);
+    await prisma.lead.update({ where: { id: lead.id }, data: { customFields: { codigo_rastreio: "AB123456789BR" } } });
+    await flush(["TIMEOUT"]);
+    expect(sentText.at(-1)!.body).toBe("Seu código: AB123456789BR");
+    expect((await runOf(lead.id)).status).toBe("COMPLETED");
+  });
+
   it("esperar resposta ignora o que o cliente escreveu antes da última mensagem da automação", async () => {
     const { token, organizationId } = await setup();
     await createActive(token, "Relato", {

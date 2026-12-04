@@ -234,14 +234,17 @@ export async function handleInbound(organizationId: string, connectionId: string
   // O WhatsApp pode informar o celular sem o nono dígito: procura pelas duas formas.
   const variants = phoneVariants(msg.fromE164);
   let conversation = await prisma.whatsAppConversation.findFirst({ where: { connectionId, contactPhone: { in: variants } }, orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } } });
-  let lead = conversation?.leadId
-    ? await prisma.lead.findFirst({ where: { id: conversation.leadId, deletedAt: null } })
-    : await prisma.lead.findFirst({ where: { organizationId, phoneE164: { in: variants }, deletedAt: null } });
-  // Contato desconhecido só vira lead se uma automação ativa pedir isso explicitamente.
+  let lead = conversation?.leadId ? await prisma.lead.findFirst({ where: { id: conversation.leadId, deletedAt: null } }) : null;
+  lead ??= await prisma.lead.findFirst({ where: { organizationId, phoneE164: { in: variants }, deletedAt: null } });
+  // Contato desconhecido só vira lead se uma automação ativa pedir isso explicitamente. Vale também
+  // para quem já tinha conversa mas teve o lead excluído do CRM (ele volta a ser atendido).
   let leadCreated = false;
-  if (!conversation && !lead && (await automationAcceptsNewContacts(organizationId))) {
+  if (!lead && (await automationAcceptsNewContacts(organizationId))) {
     lead = await createLeadFromContact(organizationId, msg.fromE164, msg.pushName);
     leadCreated = !!lead;
+  }
+  if (conversation && lead && conversation.leadId !== lead.id) {
+    conversation = await prisma.whatsAppConversation.update({ where: { id: conversation.id }, data: { leadId: lead.id } });
   }
   const phone = conversation?.contactPhone ?? lead?.phoneE164 ?? msg.fromE164;
   if (!conversation && !lead) return;
