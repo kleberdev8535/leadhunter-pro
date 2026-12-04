@@ -1,35 +1,10 @@
-import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, type WASocket } from "baileys";
+import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, makeCacheableSignalKeyStore, type WAMessage, type WASocket } from "baileys";
 import pino from "pino";
 import { phoneVariants, e164ToJid, jidToE164, type OutboundMedia, type ProviderEvents, type WhatsAppProvider } from "../provider.js";
 import { usePostgresAuthState } from "./auth-state.js";
+import { readIncoming } from "./incoming.js";
 
 const silent = pino({ level: "silent" });
-
-type WaContent = {
-  conversation?: string | null;
-  extendedTextMessage?: { text?: string | null } | null;
-  imageMessage?: { caption?: string | null } | null;
-  videoMessage?: { caption?: string | null } | null;
-  documentMessage?: { caption?: string | null; fileName?: string | null } | null;
-  audioMessage?: { ptt?: boolean | null } | null;
-  stickerMessage?: unknown;
-  locationMessage?: unknown;
-} | null | undefined;
-
-function textOf(m: WaContent) {
-  return m?.conversation ?? m?.extendedTextMessage?.text ?? m?.imageMessage?.caption ?? m?.videoMessage?.caption ?? m?.documentMessage?.caption ?? null;
-}
-
-/** Mídia sem texto: registra um rótulo para a conversa e os agentes saberem que o cliente respondeu. */
-function mediaLabel(m: WaContent) {
-  if (m?.audioMessage) return m.audioMessage.ptt ? "[Mensagem de voz]" : "[Áudio]";
-  if (m?.imageMessage) return "[Imagem]";
-  if (m?.videoMessage) return "[Vídeo]";
-  if (m?.documentMessage) return `[Documento${m.documentMessage.fileName ? `: ${m.documentMessage.fileName}` : ""}]`;
-  if (m?.stickerMessage) return "[Figurinha]";
-  if (m?.locationMessage) return "[Localização]";
-  return null;
-}
 
 /**
  * Conexão por QR Code via Baileys (protocolo do WhatsApp Web). Não é a API oficial da Meta:
@@ -39,6 +14,9 @@ export class BaileysProvider implements WhatsAppProvider {
   private sock: WASocket | null = null;
   private stopped = false;
   private lastUnreadableLog = 0;
+  private lastUnknownLog = 0;
+  /** Mensagens recebidas, uma de cada vez e na ordem de chegada. */
+  private inbound: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly connectionId: string,
@@ -79,30 +57,9 @@ export class BaileysProvider implements WhatsAppProvider {
     sock.ev.on("messages.upsert", ({ messages, type }) => {
       if (type !== "notify") return;
       for (const m of messages) {
-        const jid = m.key.remoteJid ?? "";
-        // Ignora grupos, status e canais.
-        if (jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) continue;
-        // 2 = CIPHERTEXT: a mensagem chegou mas não foi possível descriptografar (chaves da sessão fora de sincronia).
-        if (m.messageStubType === 2 && !m.key.fromMe) {
-          if (Date.now() - this.lastUnreadableLog > 60_000) {
-            this.lastUnreadableLog = Date.now();
-            this.events.onLog("warn", "Chegou uma mensagem que não pôde ser lida (chaves de criptografia da sessão). Se repetir, desconecte e conecte o WhatsApp de novo pelo QR Code.");
-          }
-          continue;
-        }
-        const body = textOf(m.message as never) ?? mediaLabel(m.message as never);
-        if (!body || !m.key.id) continue;
-        const msg = {
-          externalId: m.key.id,
-          fromE164: jidToE164(jid) ?? jidToE164(m.key.remoteJidAlt),
-          chatId: jid,
-          body,
-          timestamp: new Date(Number(m.messageTimestamp ?? Date.now() / 1000) * 1000),
-          pushName: m.pushName ?? undefined,
-        };
-        // Enviada por mim: pode ser a própria plataforma (já registrada) ou alguém digitando no celular.
-        if (m.key.fromMe) this.events.onOwnMessage?.(msg);
-        else this.events.onMessage(msg);
+        this.inbound = this.inbound
+          .then(() => this.receive(sock, m))
+          .catch((err: Error) => this.events.onLog("warn", `Falha ao ler uma mensagem recebida: ${err.message}`));
       }
     });
 
@@ -114,6 +71,46 @@ export class BaileysProvider implements WhatsAppProvider {
         if (status) this.events.onDelivery({ externalId: key.id, status });
       }
     });
+  }
+
+  private async receive(sock: WASocket, m: WAMessage) {
+    const jid = m.key.remoteJid ?? "";
+    // Ignora grupos, status e canais.
+    if (jid.endsWith("@g.us") || jid === "status@broadcast" || jid.endsWith("@newsletter")) return;
+    // 2 = CIPHERTEXT: a mensagem chegou mas não foi possível descriptografar (chaves da sessão fora de sincronia).
+    if (m.messageStubType === 2 && !m.key.fromMe) {
+      if (Date.now() - this.lastUnreadableLog > 60_000) {
+        this.lastUnreadableLog = Date.now();
+        this.events.onLog("warn", "Chegou uma mensagem que não pôde ser lida (chaves de criptografia da sessão). Se repetir, desconecte e conecte o WhatsApp de novo pelo QR Code.");
+      }
+      return;
+    }
+    const content = readIncoming(m.message);
+    if (!content || !m.key.id) return;
+    // Contatos podem vir só com o identificador de privacidade (@lid): busca o número real.
+    let fromE164 = jidToE164(jid) ?? jidToE164(m.key.remoteJidAlt);
+    if (!fromE164 && jid.endsWith("@lid")) {
+      const pn = await sock.signalRepository.lidMapping.getPNForLID(jid).catch(() => null);
+      fromE164 = jidToE164(pn);
+    }
+    if (!fromE164) {
+      if (Date.now() - this.lastUnknownLog > 60_000) {
+        this.lastUnknownLog = Date.now();
+        this.events.onLog("warn", `Chegou uma mensagem${m.pushName ? ` de ${m.pushName}` : ""} sem o número do contato (o WhatsApp mandou só o identificador de privacidade). Ela não pôde ser registrada: responda pelo celular.`);
+      }
+      return;
+    }
+    const msg = {
+      externalId: m.key.id,
+      fromE164,
+      chatId: jid,
+      body: content.body,
+      timestamp: new Date(Number(m.messageTimestamp ?? Date.now() / 1000) * 1000),
+      pushName: m.pushName ?? undefined,
+    };
+    // Enviada por mim: pode ser a própria plataforma (já registrada) ou alguém digitando no celular.
+    if (m.key.fromMe) this.events.onOwnMessage?.(msg);
+    else this.events.onMessage(msg);
   }
 
   async sendText(toE164: string, body: string) {
