@@ -232,7 +232,7 @@ export function MessagesPage() {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Central de Mensagens</h1>
-          <p className="mt-1 text-sm text-muted">Conversas com os restaurantes. Todo envio, manual ou automático, respeita horário, intervalo e limites.</p>
+          <p className="mt-1 text-sm text-muted">Conversas com os clientes. Todo envio, manual ou automático, respeita horário, intervalo e limites.</p>
         </div>
         <div className="flex items-center gap-2">
           <Badge tone={connected ? "success" : "warning"}>{connected ? `WhatsApp ${wa.data?.phoneNumber ?? "conectado"}` : "WhatsApp desconectado"}</Badge>

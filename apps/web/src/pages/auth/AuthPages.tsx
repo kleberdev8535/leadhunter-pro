@@ -83,7 +83,7 @@ export function LoginPage() {
   });
 
   return (
-    <AuthLayout title="Entrar" subtitle="Acesse sua central de prospecção.">
+    <AuthLayout title="Entrar" subtitle="Acesse sua central de atendimento e vendas.">
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <TextField form={form} name="email" label="Email" type="email" autoComplete="email" />
         <TextField
@@ -131,7 +131,7 @@ export function RegisterPage() {
   });
 
   return (
-    <AuthLayout title="Criar conta" subtitle="Comece a organizar sua prospecção em minutos.">
+    <AuthLayout title="Criar conta" subtitle="Comece a organizar suas vendas em minutos.">
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <TextField form={form} name="name" label="Seu nome" autoComplete="name" />
         <TextField form={form} name="organizationName" label="Empresa" autoComplete="organization" />

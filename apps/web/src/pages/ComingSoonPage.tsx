@@ -6,7 +6,6 @@ import { Card } from "@/components/ui/primitives";
 import { EmptyState } from "@/components/states";
 
 const DESCRIPTIONS: Record<string, string> = {
-  "/leads/buscar": "Busca por nicho e região na Google Places API (New), com filtro de site informado, deduplicação por place_id e controle de custo.",
   "/crm": "Kanban com arrastar e soltar, detalhes do lead, timeline, notas, tags e tarefas.",
   "/whatsapp": "Conexão real via WhatsApp Business Platform (Cloud API) e, se disponível, provedor autorizado com QR Code.",
   "/mensagens": "Conversas por lead, envio individual após revisão, limites, opt-out e lista de bloqueio.",

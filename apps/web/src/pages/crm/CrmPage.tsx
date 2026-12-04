@@ -132,7 +132,7 @@ function NewLeadDialog({ open, onOpenChange, stages }: { open: boolean; onOpenCh
     onError: (e) => toast.error(e.message),
   });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="Novo lead" description="Cadastro manual. Leads do Google Maps entram pela tela Encontrar Leads." className="max-w-lg">
+    <Dialog open={open} onOpenChange={onOpenChange} title="Novo lead" description="Cadastro manual. Quem escreve no WhatsApp entra sozinho pelas automações." className="max-w-lg">
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (f.companyName.trim().length >= 2) create.mutate(); }}>
         <Field label="Empresa *" htmlFor="n-company"><Input id="n-company" value={f.companyName} onChange={(e) => set("companyName", e.target.value)} autoFocus /></Field>
         <div className="grid grid-cols-2 gap-3">
@@ -320,7 +320,7 @@ export function CrmPage() {
         <div className="flex gap-3 overflow-hidden">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-96 w-72 shrink-0 rounded-2xl" />)}</div>
       ) : total === 0 && !active ? (
         <Card>
-          <EmptyState icon={KanbanSquare} title="Seu funil está vazio" description="Adicione leads encontrados no Google Maps ou cadastre um lead manualmente."
+          <EmptyState icon={KanbanSquare} title="Seu funil está vazio" description="Os clientes que escreverem no WhatsApp entram aqui pelas automações. Você também pode cadastrar um lead manualmente."
             action={<Button onClick={() => setCreating(true)}><Plus /> Novo lead</Button>} />
         </Card>
       ) : (

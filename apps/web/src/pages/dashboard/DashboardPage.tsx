@@ -114,7 +114,7 @@ export function DashboardPage() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Olá, {firstName}</h1>
-          <p className="mt-1 text-sm text-muted">Visão geral da operação de prospecção de {me?.organization.name}.</p>
+          <p className="mt-1 text-sm text-muted">Visão geral das vendas de {me?.organization.name}.</p>
         </div>
         <div role="radiogroup" aria-label="Período" className="inline-flex self-start rounded-lg border bg-surface p-1 shadow-xs">
           {PERIODS.map((p) => (
@@ -153,7 +153,7 @@ export function DashboardPage() {
             <EmptyState
               icon={Sparkles}
               title="Sua base ainda está vazia"
-              description="Os indicadores são calculados a partir dos seus leads reais. Comece por Encontrar Leads ou por uma missão no AI Office."
+              description="Os indicadores são calculados a partir dos seus leads reais. Eles entram aqui quando os clientes escrevem no WhatsApp e as automações respondem."
             />
           </div>
         </Card>
@@ -220,7 +220,7 @@ export function DashboardPage() {
             <DailyBarChart data={charts.data.conversionsPerDay} color="var(--chart-2)" unit="conversões" />
           </ChartCard>
           <ChartCard
-            title="Funil de prospecção"
+            title="Funil de vendas"
             description="Leads atualmente em cada etapa"
             columns={["Etapa", "Leads"]}
             rows={charts.data.funnel.map((s) => [s.name, s.total])}

@@ -8,7 +8,6 @@ import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from "
 const DashboardPage = lazy(() => import("./pages/dashboard/DashboardPage").then((m) => ({ default: m.DashboardPage })));
 const OfficePage = lazy(() => import("./office/OfficePage").then((m) => ({ default: m.OfficePage })));
 const CrmPage = lazy(() => import("./pages/crm/CrmPage").then((m) => ({ default: m.CrmPage })));
-const FindLeadsPage = lazy(() => import("./pages/leads/FindLeadsPage").then((m) => ({ default: m.FindLeadsPage })));
 const WhatsAppPage = lazy(() => import("./pages/whatsapp/WhatsAppPage").then((m) => ({ default: m.WhatsAppPage })));
 const MessagesPage = lazy(() => import("./pages/messages/MessagesPage").then((m) => ({ default: m.MessagesPage })));
 const AgendaPage = lazy(() => import("./pages/agenda/AgendaPage").then((m) => ({ default: m.AgendaPage })));
@@ -77,7 +76,6 @@ export function App() {
         <Route index element={<Suspense fallback={<FullScreenLoader />}><DashboardPage /></Suspense>} />
         <Route path="escritorio" element={<Suspense fallback={<FullScreenLoader />}><OfficePage /></Suspense>} />
         <Route path="crm" element={<Suspense fallback={<FullScreenLoader />}><CrmPage /></Suspense>} />
-        <Route path="leads/buscar" element={<Suspense fallback={<FullScreenLoader />}><FindLeadsPage /></Suspense>} />
         <Route path="whatsapp" element={<Suspense fallback={<FullScreenLoader />}><WhatsAppPage /></Suspense>} />
         <Route path="mensagens" element={<Suspense fallback={<FullScreenLoader />}><MessagesPage /></Suspense>} />
         <Route path="agenda" element={<Suspense fallback={<FullScreenLoader />}><AgendaPage /></Suspense>} />

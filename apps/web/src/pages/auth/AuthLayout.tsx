@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { motion } from "motion/react";
-import { Crosshair, KanbanSquare, MapPin, MessageSquareText, Moon, Sun } from "lucide-react";
+import { Crosshair, KanbanSquare, MessageSquareText, Moon, Sun, Workflow } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import { Logo } from "@/components/Logo";
 
 const features = [
-  { icon: MapPin, title: "Leads do Google Maps", text: "Encontre restaurantes por região, com WhatsApp verificado." },
+  { icon: Workflow, title: "Automações no WhatsApp", text: "Atenda cada cliente na hora, do primeiro contato à venda." },
   { icon: KanbanSquare, title: "CRM visual", text: "Acompanhe cada oportunidade do primeiro contato ao fechamento." },
   { icon: MessageSquareText, title: "Abordagem responsável", text: "Mensagens no WhatsApp com limites e opt-out." },
 ];

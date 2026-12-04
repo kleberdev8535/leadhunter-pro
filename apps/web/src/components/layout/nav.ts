@@ -5,7 +5,6 @@ import {
   KanbanSquare,
   LayoutDashboard,
   MessagesSquare,
-  Search,
   Settings,
   Smartphone,
   Workflow,
@@ -25,7 +24,6 @@ export interface NavItem {
 export const NAV: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, stage: 1, ready: true },
   { to: "/escritorio", label: "AI Office", icon: Building2, stage: 2, ready: true },
-  { to: "/leads/buscar", label: "Encontrar Leads", icon: Search, stage: 2, ready: true },
   { to: "/crm", label: "CRM Kanban", icon: KanbanSquare, stage: 3, ready: true },
   { to: "/whatsapp", label: "WhatsApp", icon: Smartphone, stage: 4, ready: true },
   { to: "/mensagens", label: "Central de Mensagens", icon: MessagesSquare, stage: 4, ready: true },
